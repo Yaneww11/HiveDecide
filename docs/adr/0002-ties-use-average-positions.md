@@ -1,6 +1,6 @@
 # Ties use average positions, Pearson-on-ranks Spearman and Kemeny–Snell Kendall
 
-Individual and group rankings may contain ties (scores within 1e-9). A tied alternative gets the average of the positions it shares (mid-rank), and that fractional rank feeds Borda (B = Σ(n − r)). In Copeland a pair tied in a decision maker's ranking counts for neither side.
+Individual and group rankings may contain ties (scores within 1e-9). Ties are found against the first score of each tie group: after sorting, an alternative joins the current group when its score is within 1e-9 of the group's highest score, so any two tied alternatives are within 1e-9 of each other. A tied alternative gets the average of the positions it shares (mid-rank), and that fractional rank feeds Borda (B = Σ(n − r)). In Copeland a pair tied in a decision maker's ranking counts for neither side.
 
 Spearman's ρ is the Pearson correlation of the two mid-rank vectors. This is Spearman's own definition (1904), equals `scipy.stats.spearmanr`, and reduces to the thesis formula (2.21) when there are no ties. The shortcut formula (2.21) applied to mid-ranks is only Spearman's footnoted approximation and is not a correlation under ties, so we do not use it. When one ranking is fully tied the correlation is 0/0; we define ρ = 0.
 

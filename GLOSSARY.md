@@ -57,7 +57,7 @@ The ranking obtained by aggregating every ЛВР's ranking in one iteration.
 _Avoid_: обща подредба, консенсус
 
 **Групов резултат** (`group_result`):
-The Borda or Copeland total of one alternative in one iteration; it determines the group ranking.
+The score of one alternative in one iteration that determines the group ranking: the Borda total B, or under Copeland the pair (C, B), with B breaking ties in C.
 _Avoid_: точки, оценка
 
 **Подредба на итерацията** (`chosen_ranking`, P*⁽ʰ⁾):
@@ -75,7 +75,7 @@ _Avoid_: избор, избрана алтернатива
 ## Agreement
 
 **Разстояние** (`distance`, d):
-The number of pairs of alternatives that one ЛВР's ranking and the group ranking order in opposite ways.
+The pairs of alternatives that one ЛВР's ranking and the group ranking order in opposite ways, plus one half for each pair tied in only one of the two.
 _Avoid_: отклонение, грешка
 
 **Коефициент на съгласие** (`agreement_coefficient`):
@@ -92,7 +92,7 @@ Permanently removing the alternatives with the lowest group results after a BIMB
 _Avoid_: изключване, премахване
 
 **Граница** (`boundary`, b_q):
-The q-th lowest group result in a BIMBee1 iteration; alternatives at or below it are eliminated unless fewer than t would remain.
+The q-th lowest group result in a BIMBee1 iteration, or the (n − t)-th when fewer than t + q alternatives remain; all alternatives at or below it are eliminated, even more than q, unless fewer than t would remain.
 
 ## Process
 
