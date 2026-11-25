@@ -4,6 +4,7 @@ Every secret and environment-specific value comes from environment variables,
 optionally loaded from a `.env` file in the repository root (see `.env.example`).
 """
 
+from datetime import timedelta
 from pathlib import Path
 
 import environ
@@ -25,6 +26,8 @@ INSTALLED_APPS = [
     "django.contrib.sessions",
     "django.contrib.messages",
     "django.contrib.staticfiles",
+    "ninja_jwt",
+    "ninja_jwt.token_blacklist",
     "hive_decide.apps.accounts",
     "hive_decide.apps.decisions",
 ]
@@ -91,3 +94,12 @@ USE_I18N = True
 USE_TZ = True
 
 STATIC_URL = "static/"
+
+
+# django-ninja-jwt signs with SECRET_KEY by default.
+NINJA_JWT = {
+    "ACCESS_TOKEN_LIFETIME": timedelta(minutes=30),
+    "REFRESH_TOKEN_LIFETIME": timedelta(days=7),
+    "ROTATE_REFRESH_TOKENS": True,
+    "BLACKLIST_AFTER_ROTATION": True,
+}
