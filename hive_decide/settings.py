@@ -80,6 +80,15 @@ DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 # "accounts" is the app label, the last part of "hive_decide.apps.accounts".
 AUTH_USER_MODEL = "accounts.User"
 
+# Argon2 hashes new passwords; the rest only verify hashes made by them.
+PASSWORD_HASHERS = [
+    "django.contrib.auth.hashers.Argon2PasswordHasher",
+    "django.contrib.auth.hashers.PBKDF2PasswordHasher",
+    "django.contrib.auth.hashers.PBKDF2SHA1PasswordHasher",
+    "django.contrib.auth.hashers.BCryptSHA256PasswordHasher",
+    "django.contrib.auth.hashers.ScryptPasswordHasher",
+]
+
 AUTH_PASSWORD_VALIDATORS = [
     {"NAME": "django.contrib.auth.password_validation.UserAttributeSimilarityValidator"},
     {"NAME": "django.contrib.auth.password_validation.MinimumLengthValidator"},
