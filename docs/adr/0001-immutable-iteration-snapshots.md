@@ -6,4 +6,4 @@ Inputs (matrix, criteria, alternatives, participants, submitted weights) are rel
 
 - The agreement measures live in the iteration snapshot keyed by participant, not on `Submission`, because they only exist after the iteration closes and a submission is final when sent.
 - The final result is not stored: it is derived from the last resolved iteration (GCBIM: the leader's chosen ranking; BIMBee1: the group ranking restricted to the remaining alternatives).
-- JSON vectors and matrices are keyed by alternative and criterion ids, never by position.
+- JSON vectors and matrices are keyed by alternative and criterion ids, never by position. Keys are written as strings (`str(pk)`), because JSON object keys are always strings and an integer key would silently come back as a string on read. Services convert between `int` and `str` only where data moves between the ORM and `core`. A ranking is stored as a list of groups, best first, each a list of integer ids.
