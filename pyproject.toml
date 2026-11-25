@@ -31,6 +31,11 @@ select = ["E", "F", "W", "I", "UP", "B", "SIM", "DJ", "N", "PT", "RUF"]
 strict = true
 files = ["hive_decide/core"]
 
+# scipy ships no type stubs; it is only a test oracle.
+[[tool.mypy.overrides]]
+module = ["scipy", "scipy.*"]
+ignore_missing_imports = true
+
 [tool.pytest.ini_options]
 DJANGO_SETTINGS_MODULE = "hive_decide.settings"
 python_files = ["test_*.py"]

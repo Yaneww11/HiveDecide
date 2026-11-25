@@ -59,7 +59,7 @@ Read during code review. Anything ruff or mypy enforces is not repeated here.
 - New tests are plain pytest functions, not `TestCase`.
 - Tests live in the package's `tests/` folder, in `test_<module>.py`.
 - Use `@pytest.mark.django_db` only when the test touches the database. Core tests never do.
-- Core tests use the 3×4×3 example; Spearman and Kendall are checked against scipy only for rankings without ties, and tied cases against hand-computed values (ADR-0002).
+- Core tests use the 3×4×3 example. Spearman is checked against scipy with and without ties, except a fully tied ranking; Kendall is checked against scipy only without ties, and tied Kendall cases against hand-computed values (ADR-0002).
 - Database tests run on PostgreSQL, never SQLite.
 - New service logic needs a test.
 - A bug fix needs a regression test that fails without the fix.
