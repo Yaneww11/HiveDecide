@@ -17,3 +17,17 @@ class UserOut(Schema):
     id: int
     email: str
     display_name: str
+
+
+class LoginIn(Schema):
+    email: str
+    password: str
+
+
+class RefreshIn(Schema):
+    refresh: str
+
+
+class TokenPairOut(Schema):
+    access: str
+    refresh: str
