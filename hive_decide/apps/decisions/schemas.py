@@ -1,5 +1,5 @@
 from datetime import datetime
-from typing import Annotated, Any
+from typing import Annotated
 
 from ninja import Schema
 from pydantic import Field, StringConstraints
@@ -7,6 +7,7 @@ from pydantic import Field, StringConstraints
 from hive_decide.apps.decisions.models import (
     Aggregation,
     AgreementCoefficient,
+    Direction,
     GroupMethod,
     IndividualMethod,
     TaskState,
@@ -45,10 +46,48 @@ class TaskSummaryOut(Schema):
     created_at: datetime
 
 
+MatrixItemName = Annotated[
+    str, StringConstraints(strip_whitespace=True, min_length=1, max_length=100)
+]
+# `allow_inf_nan` matters: the JSON parser accepts the NaN and Infinity literals.
+# `strict` rejects `true` and numeric strings, which lax mode would turn into floats.
+ScoreValue = Annotated[float, Field(gt=0, allow_inf_nan=False, strict=True)]
+
+
+class AlternativeIn(Schema):
+    name: MatrixItemName
+
+
+class CriterionIn(Schema):
+    name: MatrixItemName
+    direction: Direction
+
+
+class MatrixIn(Schema):
+    """The whole matrix; `scores[i][j]` is alternative i on criterion j, `null` when empty.
+
+    Size, shape and duplicate names are service rules with their own codes.
+    """
+
+    alternatives: list[AlternativeIn]
+    criteria: list[CriterionIn]
+    scores: list[list[ScoreValue | None]]
+
+
+class AlternativeOut(Schema):
+    id: int
+    name: str
+
+
+class CriterionOut(Schema):
+    id: int
+    name: str
+    direction: Direction
+
+
 class MatrixOut(Schema):
-    # Typed by the matrix ticket; until then every task's matrix is empty.
-    alternatives: list[Any]
-    criteria: list[Any]
+    alternatives: list[AlternativeOut]
+    criteria: list[CriterionOut]
     scores: list[list[float | None]]
 
 

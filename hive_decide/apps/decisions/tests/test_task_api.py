@@ -3,36 +3,22 @@
 from typing import Any
 
 import pytest
-from django.contrib.auth import get_user_model
 from django.db import IntegrityError
 from django.test import Client
-from ninja_jwt.tokens import AccessToken
 
 from hive_decide.apps.decisions import services
 from hive_decide.apps.decisions.models import Alternative, Criterion, Participant, Score, Task
-
-User = get_user_model()
-
-TASKS_URL = "/api/v1/tasks"
-EMPTY_MATRIX = {"alternatives": [], "criteria": [], "scores": []}
-
-
-def make_user(email: str) -> Any:
-    return User.objects.create_user(email, email.split("@")[0], "s3cret-pass-phrase")
-
-
-def client_for(user: Any) -> Client:
-    return Client(headers={"Authorization": f"Bearer {AccessToken.for_user(user)}"})
-
-
-def create_task(user: Any, **payload: Any):
-    body = {"name": "Choose a laptop", "group_method": "gcbim", **payload}
-    return client_for(user).post(TASKS_URL, body, content_type="application/json")
-
-
-@pytest.fixture
-def coordinator() -> Any:
-    return make_user("coordinator@x.bg")
+from hive_decide.apps.decisions.tests.helpers import (
+    EMPTY_MATRIX,
+    NOT_COORDINATOR,
+    TASK_NOT_DRAFT,
+    TASK_NOT_FOUND,
+    TASKS_URL,
+    client_for,
+    create_task,
+    join,
+    task_url,
+)
 
 
 @pytest.mark.django_db
@@ -154,25 +140,6 @@ def test_join_code_generation_gives_up_after_repeated_clashes(coordinator, monke
     assert Task.objects.count() == 1
 
 
-def task_url(task_id: int) -> str:
-    return f"{TASKS_URL}/{task_id}"
-
-
-@pytest.fixture
-def member() -> Any:
-    return make_user("member@x.bg")
-
-
-@pytest.fixture
-def stranger() -> Any:
-    return make_user("stranger@x.bg")
-
-
-def join(task_id: int, user: Any) -> None:
-    # Joining by code is the participants ticket; the record is all membership needs.
-    Participant.objects.create(task_id=task_id, user=user)
-
-
 @pytest.mark.django_db
 def test_list_shows_the_callers_tasks_newest_first_with_their_role(coordinator, stranger) -> None:
     own = create_task(coordinator, name="Own").json()
@@ -206,13 +173,6 @@ def test_list_is_empty_for_a_user_with_no_tasks(coordinator, stranger) -> None:
 
     assert response.status_code == 200
     assert response.json() == []
-
-
-TASK_NOT_FOUND = {
-    "code": "task_not_found",
-    "detail": "No such task, or you are not a member of it.",
-    "errors": {},
-}
 
 
 @pytest.mark.django_db
@@ -268,16 +228,6 @@ def test_read_of_a_missing_task_gives_task_not_found(coordinator) -> None:
     assert response.json() == TASK_NOT_FOUND
 
 
-NOT_COORDINATOR = {
-    "code": "not_coordinator",
-    "detail": "Only the coordinator of the task may do this.",
-    "errors": {},
-}
-TASK_NOT_DRAFT = {
-    "code": "task_not_draft",
-    "detail": "The task has started and can no longer be changed.",
-    "errors": {},
-}
 BIMBEE1_PARAMS_ONLY = {
     "code": "bimbee1_params_only",
     "detail": "t and q apply only to BIMBee1 tasks.",

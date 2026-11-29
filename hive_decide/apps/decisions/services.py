@@ -4,6 +4,7 @@ Services raise `hive_decide.errors` classes and never know about HTTP.
 """
 
 import secrets
+from collections import Counter
 from dataclasses import dataclass
 from typing import Any
 
@@ -12,7 +13,16 @@ from django.db import IntegrityError, models, transaction
 from django.db.models import Case, Exists, OuterRef, Q, QuerySet, Value, When
 
 from hive_decide import errors
-from hive_decide.apps.decisions.models import GroupMethod, Participant, Task, TaskState
+from hive_decide.apps.decisions.models import (
+    Alternative,
+    Criterion,
+    Direction,
+    GroupMethod,
+    Participant,
+    Score,
+    Task,
+    TaskState,
+)
 
 JOIN_CODE_ALPHABET = "ABCDEFGHJKMNPQRSTVWXYZ23456789"
 JOIN_CODE_LENGTH = 8
@@ -23,6 +33,14 @@ TASK_NOT_FOUND = "No such task, or you are not a member of it."
 NOT_COORDINATOR = "Only the coordinator of the task may do this."
 TASK_NOT_DRAFT = "The task has started and can no longer be changed."
 BIMBEE1_PARAMS_ONLY = "t and q apply only to BIMBee1 tasks."
+MAX_MATRIX_SIZE = 20
+MATRIX_TOO_LARGE = (
+    f"A matrix may have at most {MAX_MATRIX_SIZE} alternatives and {MAX_MATRIX_SIZE} criteria."
+)
+MATRIX_SHAPE_INVALID = (
+    "scores needs one row per alternative and one value per criterion in each row."
+)
+NAME_DUPLICATE = "Alternative names, and criterion names, must be unique ignoring case."
 
 
 class TaskRole(models.TextChoices):
@@ -72,9 +90,38 @@ def _clean_name(name: str) -> str:
     return name
 
 
-def _empty_matrix() -> dict[str, list[Any]]:
-    # Replaced by the matrix read in the matrix ticket.
-    return {"alternatives": [], "criteria": [], "scores": []}
+def _matrix_view(
+    alternatives: list[Alternative],
+    criteria: list[Criterion],
+    values: dict[tuple[int, int], float],
+) -> dict[str, list[Any]]:
+    """The API shape: items in position order and the n x k table, `None` for empty cells."""
+    return {
+        "alternatives": [
+            {"id": alternative.pk, "name": alternative.name} for alternative in alternatives
+        ],
+        "criteria": [
+            {"id": criterion.pk, "name": criterion.name, "direction": criterion.direction}
+            for criterion in criteria
+        ],
+        "scores": [
+            [values.get((alternative.pk, criterion.pk)) for criterion in criteria]
+            for alternative in alternatives
+        ],
+    }
+
+
+def _read_matrix(task: Task) -> dict[str, list[Any]]:
+    """Load the task's matrix in three queries, whatever its size."""
+    alternatives = list(Alternative.objects.filter(task=task).order_by("position"))
+    criteria = list(Criterion.objects.filter(task=task).order_by("position"))
+    cells = Score.objects.filter(alternative__task=task).values_list(
+        "alternative_id", "criterion_id", "value"
+    )
+    values = {
+        (alternative_id, criterion_id): value for alternative_id, criterion_id, value in cells
+    }
+    return _matrix_view(alternatives, criteria, values)
 
 
 def _detail_for(task: Task, user: AbstractBaseUser) -> TaskDetail:
@@ -82,7 +129,7 @@ def _detail_for(task: Task, user: AbstractBaseUser) -> TaskDetail:
         task=task,
         is_coordinator=task.coordinator_id == user.pk,
         is_participant=Participant.objects.filter(task=task, user=user).exists(),
-        matrix=_empty_matrix(),
+        matrix=_read_matrix(task),
     )
 
 
@@ -203,3 +250,72 @@ def delete_task(user: AbstractBaseUser, task_id: int) -> None:
     """Delete a draft task; its matrix and participants go with it."""
     with transaction.atomic():
         _draft_task_of_coordinator(user, task_id).delete()
+
+
+def _duplicate_name_paths(field: str, names: list[str]) -> list[str]:
+    """The path of every name that appears more than once in `names`, ignoring case."""
+    counts = Counter(name.casefold() for name in names)
+    return [f"{field}.{i}.name" for i, name in enumerate(names) if counts[name.casefold()] > 1]
+
+
+def _reject_paths(code: str, message: str, paths: list[str]) -> None:
+    """Refuse the matrix with `message` on every path, when there are any."""
+    if paths:
+        raise errors.InvalidInput(code, message, {path: [message] for path in paths})
+
+
+def _check_matrix(
+    alternatives: list[str],
+    criteria: list[tuple[str, Direction]],
+    scores: list[list[float | None]],
+) -> None:
+    too_large = [
+        field
+        for field, items in (("alternatives", alternatives), ("criteria", criteria))
+        if len(items) > MAX_MATRIX_SIZE
+    ]
+    _reject_paths("matrix_too_large", MATRIX_TOO_LARGE, too_large)
+    if len(scores) != len(alternatives):
+        bad_shape = ["scores"]
+    else:
+        bad_shape = [f"scores.{i}" for i, row in enumerate(scores) if len(row) != len(criteria)]
+    _reject_paths("matrix_shape_invalid", MATRIX_SHAPE_INVALID, bad_shape)
+    duplicates = _duplicate_name_paths("alternatives", alternatives) + _duplicate_name_paths(
+        "criteria", [name for name, _ in criteria]
+    )
+    _reject_paths("name_duplicate", NAME_DUPLICATE, duplicates)
+
+
+def replace_matrix(
+    user: AbstractBaseUser,
+    task_id: int,
+    alternatives: list[str],
+    criteria: list[tuple[str, Direction]],
+    scores: list[list[float | None]],
+) -> dict[str, list[Any]]:
+    """Replace a draft task's whole matrix; `scores[i][j]` is alternative i on criterion j.
+
+    Old rows are deleted and new ones bulk-created, so ids change on every save
+    and the query count does not depend on the matrix size.
+    """
+    with transaction.atomic():
+        task = _draft_task_of_coordinator(user, task_id)
+        _check_matrix(alternatives, criteria, scores)
+        Alternative.objects.filter(task=task).delete()
+        Criterion.objects.filter(task=task).delete()
+        new_alternatives = Alternative.objects.bulk_create(
+            Alternative(task=task, name=name, position=position)
+            for position, name in enumerate(alternatives)
+        )
+        new_criteria = Criterion.objects.bulk_create(
+            Criterion(task=task, name=name, direction=direction, position=position)
+            for position, (name, direction) in enumerate(criteria)
+        )
+        new_scores = Score.objects.bulk_create(
+            Score(alternative=alternative, criterion=criterion, value=value)
+            for alternative, row in zip(new_alternatives, scores, strict=True)
+            for criterion, value in zip(new_criteria, row, strict=True)
+            if value is not None
+        )
+    values = {(score.alternative_id, score.criterion_id): score.value for score in new_scores}
+    return _matrix_view(new_alternatives, new_criteria, values)

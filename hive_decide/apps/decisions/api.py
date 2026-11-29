@@ -4,6 +4,8 @@ from ninja import Router, Status
 from hive_decide.apps.decisions import services
 from hive_decide.apps.decisions.schemas import (
     CoordinatorTaskOut,
+    MatrixIn,
+    MatrixOut,
     ParticipantTaskOut,
     TaskCreateIn,
     TaskSummaryOut,
@@ -53,3 +55,14 @@ def update_task(request: HttpRequest, task_id: int, payload: TaskUpdateIn):
 def delete_task(request: HttpRequest, task_id: int):
     services.delete_task(request.auth, task_id)
     return Status(204, None)
+
+
+@tasks_router.put("/{int:task_id}/matrix", response=MatrixOut)
+def replace_matrix(request: HttpRequest, task_id: int, payload: MatrixIn):
+    return services.replace_matrix(
+        request.auth,
+        task_id,
+        alternatives=[alternative.name for alternative in payload.alternatives],
+        criteria=[(criterion.name, criterion.direction) for criterion in payload.criteria],
+        scores=payload.scores,
+    )
