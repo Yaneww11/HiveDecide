@@ -9,6 +9,7 @@ from ninja_jwt.exceptions import AuthenticationFailed as JWTAuthenticationFailed
 
 from hive_decide import errors
 from hive_decide.apps.accounts.api import auth_router, me_router
+from hive_decide.apps.decisions.api import tasks_router
 
 STATUS_BY_SERVICE_ERROR: dict[type[errors.ServiceError], int] = {
     errors.InvalidInput: 422,
@@ -111,3 +112,4 @@ def create_api(urls_namespace: str = "api-1") -> NinjaAPI:
 api = create_api()
 api.add_router("/auth", auth_router)
 api.add_router("/me", me_router)
+api.add_router("/tasks", tasks_router)

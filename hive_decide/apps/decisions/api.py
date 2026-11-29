@@ -1,0 +1,55 @@
+from django.http import HttpRequest
+from ninja import Router, Status
+
+from hive_decide.apps.decisions import services
+from hive_decide.apps.decisions.schemas import (
+    CoordinatorTaskOut,
+    ParticipantTaskOut,
+    TaskCreateIn,
+    TaskSummaryOut,
+    TaskUpdateIn,
+)
+
+tasks_router = Router(tags=["tasks"])
+
+# Every column the participant view shows; `matrix` comes from the service.
+TASK_FIELDS = tuple(field for field in ParticipantTaskOut.model_fields if field != "matrix")
+
+
+def task_out(detail: services.TaskDetail) -> CoordinatorTaskOut | ParticipantTaskOut:
+    """Build the caller's view: only the coordinator sees the join code and `is_participant`."""
+    fields = {field: getattr(detail.task, field) for field in TASK_FIELDS}
+    fields["matrix"] = detail.matrix
+    if detail.is_coordinator:
+        return CoordinatorTaskOut(
+            **fields, join_code=detail.task.join_code, is_participant=detail.is_participant
+        )
+    return ParticipantTaskOut(**fields)
+
+
+@tasks_router.post("", response={201: CoordinatorTaskOut})
+def create_task(request: HttpRequest, payload: TaskCreateIn):
+    detail = services.create_task(request.auth, payload.name, payload.group_method)
+    return Status(201, task_out(detail))
+
+
+@tasks_router.get("", response=list[TaskSummaryOut])
+def list_tasks(request: HttpRequest):
+    return services.list_tasks(request.auth)
+
+
+@tasks_router.get("/{int:task_id}", response=CoordinatorTaskOut | ParticipantTaskOut)
+def get_task(request: HttpRequest, task_id: int):
+    return task_out(services.get_task(request.auth, task_id))
+
+
+@tasks_router.patch("/{int:task_id}", response=CoordinatorTaskOut)
+def update_task(request: HttpRequest, task_id: int, payload: TaskUpdateIn):
+    changes = payload.model_dump(exclude_unset=True)
+    return task_out(services.update_task(request.auth, task_id, changes))
+
+
+@tasks_router.delete("/{int:task_id}", response={204: None})
+def delete_task(request: HttpRequest, task_id: int):
+    services.delete_task(request.auth, task_id)
+    return Status(204, None)
