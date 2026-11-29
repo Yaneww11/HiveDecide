@@ -10,7 +10,7 @@ from typing import Any
 
 from django.contrib.auth.base_user import AbstractBaseUser
 from django.db import IntegrityError, models, transaction
-from django.db.models import Case, Exists, OuterRef, Q, QuerySet, Value, When
+from django.db.models import Case, Exists, F, OuterRef, Q, QuerySet, Value, When
 
 from hive_decide import errors
 from hive_decide.apps.decisions.models import (
@@ -41,6 +41,11 @@ MATRIX_SHAPE_INVALID = (
     "scores needs one row per alternative and one value per criterion in each row."
 )
 NAME_DUPLICATE = "Alternative names, and criterion names, must be unique ignoring case."
+JOIN_CODE_INVALID = "No task has this join code."
+PARTICIPANT_NOT_FOUND = "This task has no such participant."
+LEADER_MUST_PARTICIPATE = (
+    "The coordinator of a GCBIM task is its leader and must stay a participant."
+)
 
 
 class TaskRole(models.TextChoices):
@@ -191,6 +196,11 @@ def get_task(user: AbstractBaseUser, task_id: int) -> TaskDetail:
     return _detail_for(_member_task(user, task_id), user)
 
 
+def _require_draft(task: Task) -> None:
+    if task.state != TaskState.DRAFT:
+        raise errors.Conflict("task_not_draft", TASK_NOT_DRAFT)
+
+
 def _draft_task_of_coordinator(user: AbstractBaseUser, task_id: int) -> Task:
     """Lock a task for a draft change, checking 404, then 403, then 409.
 
@@ -200,8 +210,7 @@ def _draft_task_of_coordinator(user: AbstractBaseUser, task_id: int) -> Task:
     task = _member_task(user, task_id, lock=True)
     if task.coordinator_id != user.pk:
         raise errors.PermissionDenied("not_coordinator", NOT_COORDINATOR)
-    if task.state != TaskState.DRAFT:
-        raise errors.Conflict("task_not_draft", TASK_NOT_DRAFT)
+    _require_draft(task)
     return task
 
 
@@ -319,3 +328,61 @@ def replace_matrix(
         )
     values = {(score.alternative_id, score.criterion_id): score.value for score in new_scores}
     return _matrix_view(new_alternatives, new_criteria, values)
+
+
+def _normalise_join_code(code: str) -> str:
+    """Accept the code as people type it: any case, with spaces or dashes between groups."""
+    return code.upper().replace(" ", "").replace("-", "")
+
+
+def join_task(user: AbstractBaseUser, code: str) -> TaskDetail:
+    """Make `user` a participant of the draft task with this join code.
+
+    Joining again changes nothing. A BIMBee1 coordinator joins this way to rank as
+    an ЛВР too; a GCBIM coordinator already has a record from creation.
+    """
+    with transaction.atomic():
+        # Locked like `_draft_task_of_coordinator`, so a join cannot interleave with start.
+        task = Task.objects.select_for_update().filter(join_code=_normalise_join_code(code)).first()
+        if task is None:
+            raise errors.NotFound("join_code_invalid", JOIN_CODE_INVALID)
+        _require_draft(task)
+        Participant.objects.get_or_create(task=task, user=user)
+    return _detail_for(task, user)
+
+
+def list_participants(user: AbstractBaseUser, task_id: int) -> QuerySet[Participant]:
+    """The task's participants in joining order, each annotated with `display_name`."""
+    task = _member_task(user, task_id)
+    return (
+        Participant.objects.filter(task=task)
+        .annotate(display_name=F("user__display_name"))
+        .order_by("joined_at", "id")
+    )
+
+
+def remove_participant(user: AbstractBaseUser, task_id: int, participant_id: int) -> None:
+    """Remove a participant from a draft: the coordinator removes anyone, an ЛВР only themselves.
+
+    The participant is looked up before the role check; every member can list
+    participant ids, so this order reveals nothing.
+    """
+    with transaction.atomic():
+        task = _member_task(user, task_id, lock=True)
+        participant = Participant.objects.filter(task=task, pk=participant_id).first()
+        if participant is None:
+            raise errors.NotFound("participant_not_found", PARTICIPANT_NOT_FOUND)
+        if user.pk not in (task.coordinator_id, participant.user_id):
+            raise errors.PermissionDenied("not_coordinator", NOT_COORDINATOR)
+        _require_draft(task)
+        if task.group_method == GroupMethod.GCBIM and participant.user_id == task.coordinator_id:
+            raise errors.Conflict("leader_must_participate", LEADER_MUST_PARTICIPATE)
+        participant.delete()
+
+
+def replace_join_code(user: AbstractBaseUser, task_id: int) -> str:
+    """Give a draft task a new join code; the old one stops working at once."""
+    with transaction.atomic():
+        task = _draft_task_of_coordinator(user, task_id)
+        _save_with_new_join_code(task)
+    return task.join_code

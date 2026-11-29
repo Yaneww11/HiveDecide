@@ -111,3 +111,24 @@ class CoordinatorTaskOut(ParticipantTaskOut):
 
     join_code: str
     is_participant: bool
+
+
+class JoinIn(Schema):
+    """Any spelling of a join code; the service normalises it before the lookup."""
+
+    code: str
+
+
+class ParticipantOut(Schema):
+    """A participant as other members see them: no email."""
+
+    id: int
+    user_id: int
+    display_name: str
+    joined_at: datetime
+
+
+class JoinCodeOut(Schema):
+    """The new code; only the coordinator ever sees one."""
+
+    join_code: str

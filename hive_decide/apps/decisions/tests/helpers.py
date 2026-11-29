@@ -6,7 +6,7 @@ from django.contrib.auth import get_user_model
 from django.test import Client
 from ninja_jwt.tokens import AccessToken
 
-from hive_decide.apps.decisions.models import Participant
+from hive_decide.apps.decisions.models import Participant, Task
 
 User = get_user_model()
 
@@ -48,5 +48,10 @@ def task_url(task_id: int) -> str:
 
 
 def join(task_id: int, user: Any) -> None:
-    # Joining by code is the participants ticket; the record is all membership needs.
+    # The record is all membership needs; `test_participants_api` covers joining by code.
     Participant.objects.create(task_id=task_id, user=user)
+
+
+def set_state(task_id: int, state: str) -> None:
+    # Start and finish are later tickets; tests put the task in the state directly.
+    Task.objects.filter(pk=task_id).update(state=state)

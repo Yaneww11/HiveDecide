@@ -4,8 +4,11 @@ from ninja import Router, Status
 from hive_decide.apps.decisions import services
 from hive_decide.apps.decisions.schemas import (
     CoordinatorTaskOut,
+    JoinCodeOut,
+    JoinIn,
     MatrixIn,
     MatrixOut,
+    ParticipantOut,
     ParticipantTaskOut,
     TaskCreateIn,
     TaskSummaryOut,
@@ -40,6 +43,11 @@ def list_tasks(request: HttpRequest):
     return services.list_tasks(request.auth)
 
 
+@tasks_router.post("/join", response=CoordinatorTaskOut | ParticipantTaskOut)
+def join_task(request: HttpRequest, payload: JoinIn):
+    return task_out(services.join_task(request.auth, payload.code))
+
+
 @tasks_router.get("/{int:task_id}", response=CoordinatorTaskOut | ParticipantTaskOut)
 def get_task(request: HttpRequest, task_id: int):
     return task_out(services.get_task(request.auth, task_id))
@@ -66,3 +74,19 @@ def replace_matrix(request: HttpRequest, task_id: int, payload: MatrixIn):
         criteria=[(criterion.name, criterion.direction) for criterion in payload.criteria],
         scores=payload.scores,
     )
+
+
+@tasks_router.get("/{int:task_id}/participants", response=list[ParticipantOut])
+def list_participants(request: HttpRequest, task_id: int):
+    return services.list_participants(request.auth, task_id)
+
+
+@tasks_router.delete("/{int:task_id}/participants/{int:participant_id}", response={204: None})
+def remove_participant(request: HttpRequest, task_id: int, participant_id: int):
+    services.remove_participant(request.auth, task_id, participant_id)
+    return Status(204, None)
+
+
+@tasks_router.post("/{int:task_id}/join-code", response=JoinCodeOut)
+def replace_join_code(request: HttpRequest, task_id: int):
+    return {"join_code": services.replace_join_code(request.auth, task_id)}
