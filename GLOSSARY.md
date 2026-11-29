@@ -38,7 +38,7 @@ _Avoid_: стойност; using оценка for a WSM total
 The relative importance an ЛВР gives one criterion in one iteration; an ЛВР's weights sum to 1.
 _Avoid_: тежест, приоритет
 
-**Тежест** (`lambda`, λₑ):
+**Тежест** (`influence`, λₑ):
 The influence of one ЛВР's ranking on the group ranking.
 _Avoid_: тегло
 
