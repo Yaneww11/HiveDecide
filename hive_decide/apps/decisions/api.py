@@ -17,14 +17,19 @@ from hive_decide.apps.decisions.schemas import (
 
 tasks_router = Router(tags=["tasks"])
 
-# Every column the participant view shows; `matrix` comes from the service.
-TASK_FIELDS = tuple(field for field in ParticipantTaskOut.model_fields if field != "matrix")
+# Every column the participant view shows; the computed fields come from the service.
+TASK_FIELDS = tuple(
+    field
+    for field in ParticipantTaskOut.model_fields
+    if field not in ("matrix", "current_iteration")
+)
 
 
 def task_out(detail: services.TaskDetail) -> CoordinatorTaskOut | ParticipantTaskOut:
     """Build the caller's view: only the coordinator sees the join code and `is_participant`."""
     fields = {field: getattr(detail.task, field) for field in TASK_FIELDS}
     fields["matrix"] = detail.matrix
+    fields["current_iteration"] = detail.current_iteration
     if detail.is_coordinator:
         return CoordinatorTaskOut(
             **fields, join_code=detail.task.join_code, is_participant=detail.is_participant
@@ -90,3 +95,13 @@ def remove_participant(request: HttpRequest, task_id: int, participant_id: int):
 @tasks_router.post("/{int:task_id}/join-code", response=JoinCodeOut)
 def replace_join_code(request: HttpRequest, task_id: int):
     return {"join_code": services.replace_join_code(request.auth, task_id)}
+
+
+@tasks_router.post("/{int:task_id}/start", response=CoordinatorTaskOut)
+def start_task(request: HttpRequest, task_id: int):
+    return task_out(services.start_task(request.auth, task_id))
+
+
+@tasks_router.post("/{int:task_id}/cancel", response=CoordinatorTaskOut)
+def cancel_task(request: HttpRequest, task_id: int):
+    return task_out(services.cancel_task(request.auth, task_id))

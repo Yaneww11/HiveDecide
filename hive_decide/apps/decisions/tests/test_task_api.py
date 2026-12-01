@@ -43,6 +43,7 @@ def test_create_gcbim_task_returns_the_coordinator_view_with_defaults(coordinato
         "created_at": body["created_at"],
         "is_participant": True,
         "matrix": EMPTY_MATRIX,
+        "current_iteration": None,
     }
     assert task.coordinator == coordinator
     assert Participant.objects.filter(task=task, user=coordinator).exists()

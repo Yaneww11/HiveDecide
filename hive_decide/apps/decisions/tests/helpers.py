@@ -28,6 +28,11 @@ TASK_NOT_DRAFT = {
     "detail": "The task has started and can no longer be changed.",
     "errors": {},
 }
+TASK_NOT_ACTIVE = {
+    "code": "task_not_active",
+    "detail": "The task is not active.",
+    "errors": {},
+}
 
 
 def make_user(email: str) -> Any:

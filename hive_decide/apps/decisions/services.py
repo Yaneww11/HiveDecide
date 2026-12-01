@@ -3,6 +3,7 @@
 Services raise `hive_decide.errors` classes and never know about HTTP.
 """
 
+import math
 import secrets
 from collections import Counter
 from dataclasses import dataclass
@@ -10,7 +11,18 @@ from typing import Any
 
 from django.contrib.auth.base_user import AbstractBaseUser
 from django.db import IntegrityError, models, transaction
-from django.db.models import Case, Exists, F, OuterRef, Q, QuerySet, Value, When
+from django.db.models import (
+    Case,
+    Exists,
+    F,
+    Func,
+    OuterRef,
+    Q,
+    QuerySet,
+    Subquery,
+    Value,
+    When,
+)
 
 from hive_decide import errors
 from hive_decide.apps.decisions.models import (
@@ -18,11 +30,16 @@ from hive_decide.apps.decisions.models import (
     Criterion,
     Direction,
     GroupMethod,
+    Iteration,
+    IterationState,
     Participant,
     Score,
+    Submission,
     Task,
     TaskState,
 )
+from hive_decide.core.normalization import Direction as CoreDirection
+from hive_decide.core.normalization import normalize
 
 JOIN_CODE_ALPHABET = "ABCDEFGHJKMNPQRSTVWXYZ23456789"
 JOIN_CODE_LENGTH = 8
@@ -43,9 +60,12 @@ MATRIX_SHAPE_INVALID = (
 NAME_DUPLICATE = "Alternative names, and criterion names, must be unique ignoring case."
 JOIN_CODE_INVALID = "No task has this join code."
 PARTICIPANT_NOT_FOUND = "This task has no such participant."
+TASK_NOT_READY = "The task is not ready to start."
+TASK_NOT_ACTIVE = "The task is not active."
 LEADER_MUST_PARTICIPATE = (
     "The coordinator of a GCBIM task is its leader and must stay a participant."
 )
+CORE_DIRECTIONS = {Direction.MAX: CoreDirection.MAXIMIZE, Direction.MIN: CoreDirection.MINIMIZE}
 
 
 class TaskRole(models.TextChoices):
@@ -63,6 +83,7 @@ class TaskDetail:
     is_coordinator: bool
     is_participant: bool
     matrix: dict[str, list[Any]]
+    current_iteration: dict[str, Any] | None
 
 
 def _new_join_code() -> str:
@@ -129,12 +150,38 @@ def _read_matrix(task: Task) -> dict[str, list[Any]]:
     return _matrix_view(alternatives, criteria, values)
 
 
+def _count_of(queryset: QuerySet[Any]) -> Subquery:
+    """A subquery counting the rows of `queryset`, to annotate without a GROUP BY join."""
+    return Subquery(
+        queryset.order_by().annotate(count=Func(F("pk"), function="COUNT")).values("count")
+    )
+
+
+def _current_iteration(task: Task, user: AbstractBaseUser) -> dict[str, Any] | None:
+    """The highest-numbered iteration with its counts in one query; `None` for a draft."""
+    if task.state == TaskState.DRAFT:
+        return None
+    submissions = Submission.objects.filter(iteration=OuterRef("pk"))
+    return (
+        Iteration.objects.filter(task=task)
+        .annotate(
+            submitted_count=_count_of(submissions),
+            participant_count=_count_of(Participant.objects.filter(task=OuterRef("task"))),
+            has_submitted=Exists(submissions.filter(participant__user=user)),
+        )
+        .order_by("-number")
+        .values("number", "state", "submitted_count", "participant_count", "has_submitted")
+        .first()
+    )
+
+
 def _detail_for(task: Task, user: AbstractBaseUser) -> TaskDetail:
     return TaskDetail(
         task=task,
         is_coordinator=task.coordinator_id == user.pk,
         is_participant=Participant.objects.filter(task=task, user=user).exists(),
         matrix=_read_matrix(task),
+        current_iteration=_current_iteration(task, user),
     )
 
 
@@ -201,15 +248,24 @@ def _require_draft(task: Task) -> None:
         raise errors.Conflict("task_not_draft", TASK_NOT_DRAFT)
 
 
+def _coordinator_task(user: AbstractBaseUser, task_id: int) -> Task:
+    """Lock a task the caller coordinates, checking 404, then 403.
+
+    Call inside `transaction.atomic()`: the row lock serialises every change of the task.
+    """
+    task = _member_task(user, task_id, lock=True)
+    if task.coordinator_id != user.pk:
+        raise errors.PermissionDenied("not_coordinator", NOT_COORDINATOR)
+    return task
+
+
 def _draft_task_of_coordinator(user: AbstractBaseUser, task_id: int) -> Task:
     """Lock a task for a draft change, checking 404, then 403, then 409.
 
     Call inside `transaction.atomic()`: the row lock keeps the change from
     interleaving with start, which flips the state under the same lock.
     """
-    task = _member_task(user, task_id, lock=True)
-    if task.coordinator_id != user.pk:
-        raise errors.PermissionDenied("not_coordinator", NOT_COORDINATOR)
+    task = _coordinator_task(user, task_id)
     _require_draft(task)
     return task
 
@@ -386,3 +442,80 @@ def replace_join_code(user: AbstractBaseUser, task_id: int) -> str:
         task = _draft_task_of_coordinator(user, task_id)
         _save_with_new_join_code(task)
     return task.join_code
+
+
+def _normalised_matrix(task: Task) -> dict[str, dict[str, float]]:
+    """`core.normalize` over the whole matrix, keyed by alternative and criterion ids.
+
+    JSON object keys are strings, so the ids are stored as strings.
+    """
+    directions = {
+        str(criterion_id): CORE_DIRECTIONS[Direction(direction)]
+        for criterion_id, direction in Criterion.objects.filter(task=task).values_list(
+            "id", "direction"
+        )
+    }
+    matrix: dict[str, dict[str, float]] = {}
+    cells = Score.objects.filter(alternative__task=task).values_list(
+        "alternative_id", "criterion_id", "value"
+    )
+    for alternative_id, criterion_id, value in cells:
+        matrix.setdefault(str(alternative_id), {})[str(criterion_id)] = value
+    return normalize(matrix, directions)
+
+
+def _unmet_start_conditions(task: Task) -> dict[str, list[str]]:
+    """Every reason the draft cannot start yet, as `{key: [reason]}`; empty when ready."""
+    alternative_count = Alternative.objects.filter(task=task).count()
+    criterion_count = Criterion.objects.filter(task=task).count()
+    score_count = Score.objects.filter(alternative__task=task).count()
+    participant_count = Participant.objects.filter(task=task).count()
+    unmet: dict[str, str] = {}
+    if alternative_count < 2:
+        unmet["alternatives"] = "too_few"
+    if criterion_count < 1:
+        unmet["criteria"] = "too_few"
+    if score_count < alternative_count * criterion_count:
+        unmet["matrix"] = "incomplete"
+    if participant_count < 2:
+        unmet["participants"] = "too_few"
+    if task.group_method == GroupMethod.BIMBEE1:
+        # The `task_bimbee1_params` constraint guarantees both under BIMBee1.
+        assert task.t is not None
+        assert task.q is not None
+        if task.t >= alternative_count:
+            unmet["t"] = "not_below_alternatives"
+        elif task.max_iterations < math.ceil((alternative_count - task.t) / task.q):
+            unmet["max_iterations"] = "too_small"
+    return {key: [reason] for key, reason in unmet.items()}
+
+
+def start_task(user: AbstractBaseUser, task_id: int) -> TaskDetail:
+    """Start a complete draft: store the normalised matrix and open iteration 1.
+
+    Every unmet condition is reported at once, so the coordinator can fix them together.
+    """
+    with transaction.atomic():
+        task = _draft_task_of_coordinator(user, task_id)
+        unmet = _unmet_start_conditions(task)
+        if unmet:
+            raise errors.Conflict("task_not_ready", TASK_NOT_READY, unmet)
+        task.normalised_matrix = _normalised_matrix(task)
+        task.state = TaskState.ACTIVE
+        task.save(update_fields=["normalised_matrix", "state"])
+        Iteration.objects.create(task=task, number=1, state=IterationState.OPEN)
+    return _detail_for(task, user)
+
+
+def cancel_task(user: AbstractBaseUser, task_id: int) -> TaskDetail:
+    """Cancel an active task; its iterations and submissions stay as history.
+
+    A draft is deleted rather than cancelled, so only an active task qualifies.
+    """
+    with transaction.atomic():
+        task = _coordinator_task(user, task_id)
+        if task.state != TaskState.ACTIVE:
+            raise errors.Conflict("task_not_active", TASK_NOT_ACTIVE)
+        task.state = TaskState.CANCELLED
+        task.save(update_fields=["state"])
+    return _detail_for(task, user)

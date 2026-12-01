@@ -10,6 +10,7 @@ from hive_decide.apps.decisions.models import (
     Direction,
     GroupMethod,
     IndividualMethod,
+    IterationState,
     TaskState,
 )
 from hive_decide.apps.decisions.services import TaskRole
@@ -91,6 +92,16 @@ class MatrixOut(Schema):
     scores: list[list[float | None]]
 
 
+class CurrentIterationOut(Schema):
+    """The highest-numbered iteration; `has_submitted` is about the caller."""
+
+    number: int
+    state: IterationState
+    submitted_count: int
+    participant_count: int
+    has_submitted: bool
+
+
 class ParticipantTaskOut(Schema):
     id: int
     name: str
@@ -104,6 +115,7 @@ class ParticipantTaskOut(Schema):
     q: int | None
     created_at: datetime
     matrix: MatrixOut
+    current_iteration: CurrentIterationOut | None
 
 
 class CoordinatorTaskOut(ParticipantTaskOut):
