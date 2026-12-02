@@ -10,25 +10,15 @@ import pytest
 from hive_decide.apps.decisions.models import Iteration, Participant
 from hive_decide.apps.decisions.tests.helpers import (
     ITERATION_NOT_OPEN,
+    THESIS_MATRIX,
+    THESIS_WEIGHTS,
     client_for,
+    direct,
     make_user,
     post_weights,
     started_task,
     task_url,
 )
-
-# Thesis Table 2.1: a1 … a4 on price (min), quality and support (max).
-THESIS_MATRIX = {
-    "alternatives": [{"name": "a1"}, {"name": "a2"}, {"name": "a3"}, {"name": "a4"}],
-    "criteria": [
-        {"name": "price", "direction": "min"},
-        {"name": "quality", "direction": "max"},
-        {"name": "support", "direction": "max"},
-    ],
-    "scores": [[30.0, 8.0, 5.0], [25.0, 6.0, 7.0], [20.0, 10.0, 5.0], [40.0, 9.0, 10.0]],
-}
-# Thesis Table 2.3: E1 … E3 weights (price; quality; support).
-THESIS_WEIGHTS = [(0.3, 0.2, 0.5), (0.7, 0.2, 0.1), (0.1, 0.4, 0.5)]
 
 
 def thesis_task(coordinator: Any, member: Any, **params: Any) -> dict[str, Any]:
@@ -37,16 +27,6 @@ def thesis_task(coordinator: Any, member: Any, **params: Any) -> dict[str, Any]:
     task = started_task(coordinator, member, THESIS_MATRIX, others=(third,), **params)
     task["experts"] = [coordinator, member, third]
     return task
-
-
-def direct(task: dict[str, Any], weights: tuple[float, ...]) -> dict[str, Any]:
-    return {
-        "method": "direct",
-        "weights": {
-            str(criterion): weight
-            for criterion, weight in zip(task["criteria"], weights, strict=True)
-        },
-    }
 
 
 def submit_all(task: dict[str, Any]) -> list[Any]:

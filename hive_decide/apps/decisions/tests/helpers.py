@@ -20,6 +20,19 @@ LAPTOPS = {
     ],
     "scores": [[1200.0, 10.0], [1000.0, 8.0], [800.0, 5.0]],
 }
+# Thesis Table 2.1: a1 … a4 on price (min), quality and support (max).
+THESIS_MATRIX = {
+    "alternatives": [{"name": "a1"}, {"name": "a2"}, {"name": "a3"}, {"name": "a4"}],
+    "criteria": [
+        {"name": "price", "direction": "min"},
+        {"name": "quality", "direction": "max"},
+        {"name": "support", "direction": "max"},
+    ],
+    "scores": [[30.0, 8.0, 5.0], [25.0, 6.0, 7.0], [20.0, 10.0, 5.0], [40.0, 9.0, 10.0]],
+}
+# Thesis Table 2.3: E1 … E3 weights (price; quality; support).
+THESIS_WEIGHTS = [(0.3, 0.2, 0.5), (0.7, 0.2, 0.1), (0.1, 0.4, 0.5)]
+
 # Fails the input rules, so each access check must come before them.
 BAD_WEIGHTS = {"method": "direct", "weights": {"999999": 1}}
 
@@ -88,7 +101,7 @@ def join(task_id: int, user: Any) -> None:
 
 
 def set_state(task_id: int, state: str) -> None:
-    # Finishing is iterations/05 (BIMBee1) and plan step 6 (GCBIM); tests set any state directly.
+    # Tests set any state directly instead of running a task to it.
     Task.objects.filter(pk=task_id).update(state=state)
 
 
@@ -150,3 +163,13 @@ def post_weights(user: Any, task_id: int, action: str, body: Any):
     return client_for(user).post(
         f"{task_url(task_id)}/{action}", body, content_type="application/json"
     )
+
+
+def direct(task: dict[str, Any], weights: tuple[float, ...]) -> dict[str, Any]:
+    return {
+        "method": "direct",
+        "weights": {
+            str(criterion): weight
+            for criterion, weight in zip(task["criteria"], weights, strict=True)
+        },
+    }

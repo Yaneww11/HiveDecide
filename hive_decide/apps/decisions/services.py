@@ -40,8 +40,15 @@ from hive_decide.apps.decisions.models import (
     Task,
     TaskState,
 )
-from hive_decide.core.aggregation import borda, borda_ranking, copeland, copeland_ranking
+from hive_decide.core.aggregation import (
+    CopelandResult,
+    borda,
+    borda_ranking,
+    copeland,
+    copeland_ranking,
+)
 from hive_decide.core.agreement import agreement, average_agreement
+from hive_decide.core.bimbee1 import GroupResult, eliminate
 from hive_decide.core.normalization import Direction as CoreDirection
 from hive_decide.core.normalization import normalize
 from hive_decide.core.ranking import Ranking, ranking_from_results
@@ -777,27 +784,38 @@ def submit(user: AbstractBaseUser, task_id: int, entered: dict[str, Any]) -> Sub
     return submission
 
 
-def _group_outcome(
-    task: Task, rankings: list[Ranking[str]]
-) -> tuple[dict[str, dict[str, Any]], Ranking[str]]:
-    """Group results per alternative (`copeland` null under Borda) and the group ranking."""
+# Borda totals, or Copeland results, keyed by alternative id string: the input of `eliminate`.
+type GroupResults = dict[str, float] | dict[str, CopelandResult]
+
+
+def _group_outcome(task: Task, rankings: list[Ranking[str]]) -> tuple[GroupResults, Ranking[str]]:
+    """Group results per alternative (Borda totals, or Copeland results) and the group ranking."""
     if task.aggregation == Aggregation.COPELAND:
         results = copeland(rankings)
-        return (
-            {key: {"borda": result.b, "copeland": result.c} for key, result in results.items()},
-            copeland_ranking(results),
-        )
+        return results, copeland_ranking(results)
     totals = borda(rankings)
-    return (
-        {key: {"borda": total, "copeland": None} for key, total in totals.items()},
-        borda_ranking(totals),
-    )
+    return totals, borda_ranking(totals)
+
+
+def _group_result_json(result: GroupResult) -> dict[str, Any]:
+    """`{borda, copeland}` of one alternative; `copeland` is null under Borda."""
+    if isinstance(result, CopelandResult):
+        return {"borda": result.b, "copeland": result.c}
+    return {"borda": result, "copeland": None}
+
+
+def _boundary_json(boundary: GroupResult) -> float | dict[str, Any]:
+    """b_q as stored: the Borda total, or `{c, b}` under Copeland."""
+    if isinstance(boundary, CopelandResult):
+        return {"c": boundary.c, "b": boundary.b}
+    return boundary
 
 
 def _close_if_complete(task: Task, iteration: Iteration) -> None:
     """Close the iteration once every participant has submitted: write its snapshot once.
 
     The group is locked at start, so submissions = participants means complete.
+    Under BIMBee1 the same step eliminates and resolves the iteration (`_eliminate`).
     Runs under the task and iteration locks taken by `submit`.
     """
     submitted = dict(
@@ -819,7 +837,7 @@ def _close_if_complete(task: Task, iteration: Iteration) -> None:
     average = average_agreement(list(agreements.values()))
     iteration.snapshot = {
         "active_alternatives": active,
-        "group_results": {str(key): group_results[str(key)] for key in active},
+        "group_results": {str(key): _group_result_json(group_results[str(key)]) for key in active},
         "group_ranking": _ranking_to_json(group_ranking, active),
         "agreement": {
             str(participant_id): {
@@ -832,8 +850,41 @@ def _close_if_complete(task: Task, iteration: Iteration) -> None:
         "average": {"rho": average.rho, "tau": average.tau},
         "elimination": None,
     }
-    # GCBIM waits here for the leader. BIMBee1 also stops here until its elimination
-    # step (iterations ticket 05) resolves the iteration in the same transaction.
-    iteration.state = IterationState.CLOSED
     iteration.closed_at = timezone.now()
+    if task.group_method == GroupMethod.BIMBEE1:
+        iteration.snapshot["elimination"] = _eliminate(task, iteration, group_results, active)
+        iteration.state = IterationState.RESOLVED
+    else:
+        # GCBIM waits here for the leader.
+        iteration.state = IterationState.CLOSED
     iteration.save(update_fields=["snapshot", "state", "closed_at"])
+
+
+def _eliminate(
+    task: Task,
+    iteration: Iteration,
+    group_results: GroupResults,
+    active: list[int],
+) -> dict[str, Any]:
+    """BIMBee1: eliminate by (2.25), then open the next iteration or finish the task.
+
+    Returns the snapshot's `elimination`: `{boundary, eliminated}`.
+
+    The task finishes when t alternatives remain or this was iteration H; an iteration
+    that eliminates nothing still opens the next one. `eliminate` never leaves fewer than t,
+    and start checks t < n, so every open iteration has more than t alternatives.
+    """
+    # BIMBee1 tasks always have t and q.
+    assert task.t is not None
+    assert task.q is not None
+    elimination = eliminate(group_results, task.t, task.q)
+    eliminated = [
+        alternative_id for alternative_id in active if str(alternative_id) in elimination.eliminated
+    ]
+    Alternative.objects.filter(pk__in=eliminated).update(eliminated_in=iteration.number)
+    if len(active) - len(eliminated) == task.t or iteration.number == task.max_iterations:
+        task.state = TaskState.FINISHED
+        task.save(update_fields=["state"])
+    else:
+        Iteration.objects.create(task=task, number=iteration.number + 1)
+    return {"boundary": _boundary_json(elimination.boundary), "eliminated": eliminated}

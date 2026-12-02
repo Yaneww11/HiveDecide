@@ -388,7 +388,7 @@ def test_preview_ranks_only_the_alternatives_still_active(coordinator, member, s
     task = started_task(coordinator, member, others=(stranger,), group_method="bimbee1")
     atlas, borea, cirrus = task["alternatives"]
     price, battery = task["criteria"]
-    # Elimination is iterations/05; BIMBee1 drops Cirrus in iteration 1.
+    # Set up directly as if BIMBee1 dropped Cirrus in iteration 1; `test_bimbee1_flow` runs it.
     Alternative.objects.filter(pk=cirrus).update(eliminated_in=1)
     Iteration.objects.filter(task_id=task["id"]).update(state=IterationState.RESOLVED)
     Iteration.objects.create(task_id=task["id"], number=2)
