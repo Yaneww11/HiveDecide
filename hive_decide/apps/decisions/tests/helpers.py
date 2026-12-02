@@ -106,12 +106,16 @@ def started_task(
     member: Any,
     matrix_body: dict[str, Any] = LAPTOPS,
     others: tuple[Any, ...] = (),
+    changes: dict[str, Any] | None = None,
     **params: Any,
 ) -> dict[str, Any]:
     """An active task on `matrix_body` with `member` and `others` joined, with its
-    alternative and criterion ids in position order."""
+    alternative and criterion ids in position order. `changes` is PATCHed onto the draft."""
     task_id = create_task(coordinator, **params).json()["id"]
     client = client_for(coordinator)
+    if changes:
+        patched = client.patch(task_url(task_id), changes, content_type="application/json")
+        assert patched.status_code == 200
     matrix = client.put(
         f"{task_url(task_id)}/matrix", matrix_body, content_type="application/json"
     ).json()
@@ -136,7 +140,8 @@ def ahp(*comparisons: tuple[int, int, float]) -> dict[str, Any]:
 
 
 def close_current_iteration(task_id: int) -> None:
-    # Closing is a later ticket; a GCBIM iteration waiting for the leader is `closed`.
+    # Puts the iteration where a GCBIM iteration waits for the leader, without submitting
+    # for everyone; `test_closing` covers closing by the last submission.
     Iteration.objects.filter(task_id=task_id).update(state=IterationState.CLOSED)
 
 

@@ -23,9 +23,11 @@ from django.db.models import (
     Value,
     When,
 )
+from django.utils import timezone
 
 from hive_decide import errors
 from hive_decide.apps.decisions.models import (
+    Aggregation,
     Alternative,
     Criterion,
     Direction,
@@ -38,9 +40,11 @@ from hive_decide.apps.decisions.models import (
     Task,
     TaskState,
 )
+from hive_decide.core.aggregation import borda, borda_ranking, copeland, copeland_ranking
+from hive_decide.core.agreement import agreement, average_agreement
 from hive_decide.core.normalization import Direction as CoreDirection
 from hive_decide.core.normalization import normalize
-from hive_decide.core.ranking import ranking_from_results
+from hive_decide.core.ranking import Ranking, ranking_from_results
 from hive_decide.core.weights import (
     CR_THRESHOLD,
     MAX_AHP_CRITERIA,
@@ -592,7 +596,11 @@ def _participation(user: AbstractBaseUser, task_id: int, *, lock: bool = False) 
         raise errors.PermissionDenied("not_participant", NOT_PARTICIPANT)
     if task.state != TaskState.ACTIVE:
         raise errors.Conflict("task_not_active", TASK_NOT_ACTIVE)
-    iteration = Iteration.objects.filter(task=task).order_by("-number").first()
+    iterations = Iteration.objects.filter(task=task).order_by("-number")
+    if lock:
+        # The submission that completes the iteration closes it under this lock.
+        iterations = iterations.select_for_update()
+    iteration = iterations.first()
     if iteration is None or iteration.state != IterationState.OPEN:
         raise errors.Conflict("iteration_not_open", ITERATION_NOT_OPEN)
     return Participation(task=task, participant=participant, iteration=iteration)
@@ -688,6 +696,29 @@ def _computed_weights(
     return result.weights, result.cr, is_consistent(result)
 
 
+def _active_alternative_ids(task: Task) -> list[int]:
+    """Ids of the alternatives not eliminated yet, in position order."""
+    return list(
+        Alternative.objects.filter(task=task, eliminated_in__isnull=True)
+        .order_by("position")
+        .values_list("id", flat=True)
+    )
+
+
+def _ranking_to_json(ranking: Ranking[str], active: list[int]) -> list[list[int]]:
+    """A core ranking over id strings as id groups, each group in position order."""
+    position = {str(alternative_id): index for index, alternative_id in enumerate(active)}
+    return [
+        [int(key) for key in sorted(group, key=position.__getitem__)] for group in ranking.groups
+    ]
+
+
+def _ranking_from_json(groups: list[list[int]]) -> Ranking[str]:
+    return Ranking(
+        tuple(frozenset(str(alternative_id) for alternative_id in group) for group in groups)
+    )
+
+
 def _compute(task: Task, entered: dict[str, Any]) -> Computation:
     """Weights, then `core.wsm` over the active alternatives' stored normalised rows."""
     criteria = [
@@ -696,11 +727,7 @@ def _compute(task: Task, entered: dict[str, Any]) -> Computation:
         .order_by("position")
         .values_list("id", flat=True)
     ]
-    active = list(
-        Alternative.objects.filter(task=task, eliminated_in__isnull=True)
-        .order_by("position")
-        .values_list("id", flat=True)
-    )
+    active = _active_alternative_ids(task)
     weights, cr, consistent = _computed_weights(criteria, entered)
     # Started tasks always have the matrix stored; it is read, never recomputed.
     assert task.normalised_matrix is not None
@@ -709,17 +736,12 @@ def _compute(task: Task, entered: dict[str, Any]) -> Computation:
         for alternative_id in active
     }
     results = wsm(rows, weights)
-    position = {str(alternative_id): index for index, alternative_id in enumerate(active)}
-    ranking = [
-        [int(key) for key in sorted(group, key=position.__getitem__)]
-        for group in ranking_from_results(results).groups
-    ]
     return Computation(
         weights=weights,
         cr=cr,
         consistent=consistent,
         individual_results=results,
-        ranking=ranking,
+        ranking=_ranking_to_json(ranking_from_results(results), active),
     )
 
 
@@ -745,9 +767,73 @@ def submit(user: AbstractBaseUser, task_id: int, entered: dict[str, Any]) -> Sub
         if not computation.consistent:
             # Only AHP sets `consistent` to false, so `cr` is a number here.
             raise errors.InvalidInput("cr_too_high", CR_TOO_HIGH, {"cr": [computation.cr]})
-        return Submission.objects.create(
+        submission = Submission.objects.create(
             iteration=participation.iteration,
             participant=participation.participant,
             entered_weights=entered,
             results=computation.results(),
         )
+        _close_if_complete(participation.task, participation.iteration)
+    return submission
+
+
+def _group_outcome(
+    task: Task, rankings: list[Ranking[str]]
+) -> tuple[dict[str, dict[str, Any]], Ranking[str]]:
+    """Group results per alternative (`copeland` null under Borda) and the group ranking."""
+    if task.aggregation == Aggregation.COPELAND:
+        results = copeland(rankings)
+        return (
+            {key: {"borda": result.b, "copeland": result.c} for key, result in results.items()},
+            copeland_ranking(results),
+        )
+    totals = borda(rankings)
+    return (
+        {key: {"borda": total, "copeland": None} for key, total in totals.items()},
+        borda_ranking(totals),
+    )
+
+
+def _close_if_complete(task: Task, iteration: Iteration) -> None:
+    """Close the iteration once every participant has submitted: write its snapshot once.
+
+    The group is locked at start, so submissions = participants means complete.
+    Runs under the task and iteration locks taken by `submit`.
+    """
+    submitted = dict(
+        Submission.objects.filter(iteration=iteration)
+        .order_by("participant_id")
+        .values_list("participant_id", "results__ranking")
+    )
+    if len(submitted) < Participant.objects.filter(task=task).count():
+        return
+    active = _active_alternative_ids(task)
+    rankings = {
+        participant_id: _ranking_from_json(groups) for participant_id, groups in submitted.items()
+    }
+    group_results, group_ranking = _group_outcome(task, list(rankings.values()))
+    agreements = {
+        participant_id: agreement(ranking, group_ranking)
+        for participant_id, ranking in rankings.items()
+    }
+    average = average_agreement(list(agreements.values()))
+    iteration.snapshot = {
+        "active_alternatives": active,
+        "group_results": {str(key): group_results[str(key)] for key in active},
+        "group_ranking": _ranking_to_json(group_ranking, active),
+        "agreement": {
+            str(participant_id): {
+                "rho": measures.rho,
+                "tau": measures.tau,
+                "distance": measures.distance,
+            }
+            for participant_id, measures in agreements.items()
+        },
+        "average": {"rho": average.rho, "tau": average.tau},
+        "elimination": None,
+    }
+    # GCBIM waits here for the leader. BIMBee1 also stops here until its elimination
+    # step (iterations ticket 05) resolves the iteration in the same transaction.
+    iteration.state = IterationState.CLOSED
+    iteration.closed_at = timezone.now()
+    iteration.save(update_fields=["snapshot", "state", "closed_at"])
