@@ -271,7 +271,7 @@ def test_a_new_iteration_takes_a_new_submission(coordinator, member) -> None:
     task = started_task(coordinator, member)
     submit(member, task["id"], equal_weights(task))
     close_current_iteration(task["id"])
-    # Opening the next iteration is a later ticket.
+    # Opening the next iteration is iterations/05 (BIMBee1) and plan step 6 (GCBIM).
     Iteration.objects.create(task_id=task["id"], number=2)
 
     response = submit(member, task["id"], equal_weights(task))

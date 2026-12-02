@@ -325,7 +325,7 @@ def test_cancel_of_a_task_that_is_not_active_gives_task_not_active(coordinator, 
 
 
 def submit(task_id: int, user: Any) -> None:
-    # Submitting through the API is a later ticket; the record is all the view counts.
+    # A direct record keeps the view tests independent of the submission rules.
     Submission.objects.create(
         iteration=Iteration.objects.get(task_id=task_id, number=1),
         participant=Participant.objects.get(task_id=task_id, user=user),

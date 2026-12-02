@@ -464,7 +464,7 @@ def test_patch_of_an_active_task_gives_task_not_draft_before_input_rules(coordin
 def test_delete_removes_the_draft_with_its_matrix_and_participants(coordinator, member) -> None:
     created = create_task(coordinator).json()
     join(created["id"], member)
-    # Filled directly: the matrix endpoint is a later ticket.
+    # Filled directly, so the test depends on delete alone and not on the matrix endpoint.
     alternative = Alternative.objects.create(task_id=created["id"], name="A", position=0)
     criterion = Criterion.objects.create(
         task_id=created["id"], name="Price", direction="min", position=0

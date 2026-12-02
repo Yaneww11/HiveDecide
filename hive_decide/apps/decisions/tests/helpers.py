@@ -88,7 +88,7 @@ def join(task_id: int, user: Any) -> None:
 
 
 def set_state(task_id: int, state: str) -> None:
-    # Start and finish are later tickets; tests put the task in the state directly.
+    # Finishing is iterations/05 (BIMBee1) and plan step 6 (GCBIM); tests set any state directly.
     Task.objects.filter(pk=task_id).update(state=state)
 
 

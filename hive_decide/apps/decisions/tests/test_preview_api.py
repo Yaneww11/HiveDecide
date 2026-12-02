@@ -367,7 +367,7 @@ def test_preview_while_the_iteration_waits_for_the_leader_gives_iteration_not_op
 def test_preview_is_allowed_after_the_callers_own_submission(coordinator, member) -> None:
     task = started_task(coordinator, member)
     price, battery = task["criteria"]
-    # Submitting through the API is a later ticket; the record is all that matters here.
+    # A direct record keeps this test independent of the submission rules.
     Submission.objects.create(
         iteration=Iteration.objects.get(task_id=task["id"]),
         participant=Participant.objects.get(task_id=task["id"], user=member),
@@ -388,7 +388,7 @@ def test_preview_ranks_only_the_alternatives_still_active(coordinator, member, s
     task = started_task(coordinator, member, others=(stranger,), group_method="bimbee1")
     atlas, borea, cirrus = task["alternatives"]
     price, battery = task["criteria"]
-    # Elimination is a later ticket; BIMBee1 drops Cirrus in iteration 1.
+    # Elimination is iterations/05; BIMBee1 drops Cirrus in iteration 1.
     Alternative.objects.filter(pk=cirrus).update(eliminated_in=1)
     Iteration.objects.filter(task_id=task["id"]).update(state=IterationState.RESOLVED)
     Iteration.objects.create(task_id=task["id"], number=2)

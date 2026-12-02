@@ -1,6 +1,6 @@
 """Closing an iteration on its last submission, through the HTTP client.
 
-`GET /tasks/{id}/iterations` is a later step, so the snapshot is read from the model.
+`GET /tasks/{id}/iterations` is plan step 7, so the snapshot is read from the model.
 """
 
 from typing import Any

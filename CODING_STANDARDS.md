@@ -75,4 +75,5 @@ Read during code review. Anything ruff or mypy enforces is not repeated here.
 
 - English names, comments and docstrings.
 - Comments explain why, not what.
+- A comment that defers work names where it lands: the ticket (`iterations/05`) or the plan step (`plan step 7`), so the landing commit can find it by grep.
 - No abbreviations in names except established method names (WSM, AHP, CR).
