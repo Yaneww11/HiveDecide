@@ -13,7 +13,7 @@ from hive_decide.apps.decisions.models import (
     IterationState,
     TaskState,
 )
-from hive_decide.apps.decisions.services import TaskRole
+from hive_decide.apps.decisions.services import TaskRole, WeightMethod
 
 # Blank names pass here so the service can answer with its own `name_invalid` code.
 TaskName = Annotated[str, StringConstraints(strip_whitespace=True, max_length=200)]
@@ -144,3 +144,38 @@ class JoinCodeOut(Schema):
     """The new code; only the coordinator ever sees one."""
 
     join_code: str
+
+
+# `strict` and `allow_inf_nan` as for `ScoreValue`; zero is a valid direct weight.
+DirectWeight = Annotated[float, Field(ge=0, allow_inf_nan=False, strict=True)]
+
+
+class ComparisonIn(Schema):
+    """`value` says how much more important `first` is than `second`, on Saaty's scale."""
+
+    first: int
+    second: int
+    value: Annotated[float, Field(gt=0, allow_inf_nan=False, strict=True)]
+
+
+class WeightsIn(Schema):
+    """Trial or submitted weights: `weights` for `direct`, `comparisons` for `ahp`.
+
+    One flat schema rather than a union tagged by `method`: a tagged union puts the
+    tag into error paths (`direct.weights.12`). Which field a method needs is checked
+    by the service.
+    """
+
+    method: WeightMethod
+    weights: dict[str, DirectWeight] = None  # type: ignore[assignment]
+    comparisons: list[ComparisonIn] = None  # type: ignore[assignment]
+
+
+class PreviewOut(Schema):
+    """One ЛВР's computation; vectors keyed by criterion or alternative id."""
+
+    weights: dict[str, float]
+    cr: float | None
+    consistent: bool
+    individual_results: dict[str, float]
+    ranking: list[list[int]]

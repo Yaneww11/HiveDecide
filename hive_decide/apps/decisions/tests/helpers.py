@@ -34,6 +34,26 @@ TASK_NOT_ACTIVE = {
     "errors": {},
 }
 
+NOT_PARTICIPANT = {
+    "code": "not_participant",
+    "detail": "Only a participant of the task may do this.",
+    "errors": {},
+}
+ITERATION_NOT_OPEN = {
+    "code": "iteration_not_open",
+    "detail": "The current iteration is not open for submissions.",
+    "errors": {},
+}
+
+
+def invalid_input(errors: dict[str, list[str]]) -> dict[str, Any]:
+    """The body of a `validation_error` the service raises for weights."""
+    return {
+        "code": "validation_error",
+        "detail": "The request body or parameters are invalid.",
+        "errors": errors,
+    }
+
 
 def make_user(email: str) -> Any:
     return User.objects.create_user(email, email.split("@")[0], "s3cret-pass-phrase")

@@ -10,9 +10,11 @@ from hive_decide.apps.decisions.schemas import (
     MatrixOut,
     ParticipantOut,
     ParticipantTaskOut,
+    PreviewOut,
     TaskCreateIn,
     TaskSummaryOut,
     TaskUpdateIn,
+    WeightsIn,
 )
 
 tasks_router = Router(tags=["tasks"])
@@ -105,3 +107,8 @@ def start_task(request: HttpRequest, task_id: int):
 @tasks_router.post("/{int:task_id}/cancel", response=CoordinatorTaskOut)
 def cancel_task(request: HttpRequest, task_id: int):
     return task_out(services.cancel_task(request.auth, task_id))
+
+
+@tasks_router.post("/{int:task_id}/preview", response=PreviewOut)
+def preview(request: HttpRequest, task_id: int, payload: WeightsIn):
+    return services.preview(request.auth, task_id, payload.model_dump(exclude_unset=True))

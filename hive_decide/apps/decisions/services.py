@@ -40,6 +40,14 @@ from hive_decide.apps.decisions.models import (
 )
 from hive_decide.core.normalization import Direction as CoreDirection
 from hive_decide.core.normalization import normalize
+from hive_decide.core.ranking import ranking_from_results
+from hive_decide.core.weights import (
+    MAX_AHP_CRITERIA,
+    ahp_weights,
+    is_consistent,
+    normalize_weights,
+)
+from hive_decide.core.wsm import wsm
 
 JOIN_CODE_ALPHABET = "ABCDEFGHJKMNPQRSTVWXYZ23456789"
 JOIN_CODE_LENGTH = 8
@@ -62,6 +70,16 @@ JOIN_CODE_INVALID = "No task has this join code."
 PARTICIPANT_NOT_FOUND = "This task has no such participant."
 TASK_NOT_READY = "The task is not ready to start."
 TASK_NOT_ACTIVE = "The task is not active."
+NOT_PARTICIPANT = "Only a participant of the task may do this."
+ITERATION_NOT_OPEN = "The current iteration is not open for submissions."
+VALIDATION_ERROR = "The request body or parameters are invalid."
+AHP_TOO_MANY_CRITERIA = f"AHP allows at most {MAX_AHP_CRITERIA} criteria; use direct weights."
+PAIR_UNEXPECTED = "Not a pair of this task's criteria with first before second in position order."
+PAIR_REPEATED = "This pair is given more than once."
+NOT_SAATY_VALUE = "Must be one of Saaty's values 1 to 9 or 1/2 to 1/9."
+SAATY_VALUES = tuple(float(v) for v in range(1, 10)) + tuple(1 / v for v in range(2, 10))
+# Wide enough for 1/3 typed as 0.333333, far narrower than the gap between 1/8 and 1/9.
+SAATY_TOLERANCE = 1e-6
 LEADER_MUST_PARTICIPATE = (
     "The coordinator of a GCBIM task is its leader and must stay a participant."
 )
@@ -73,6 +91,27 @@ class TaskRole(models.TextChoices):
 
     COORDINATOR = "coordinator"
     PARTICIPANT = "participant"
+
+
+class WeightMethod(models.TextChoices):
+    """How an ЛВР gives criterion weights: directly or by AHP pairwise comparisons."""
+
+    DIRECT = "direct"
+    AHP = "ahp"
+
+
+METHOD_FIELDS = {WeightMethod.DIRECT: "weights", WeightMethod.AHP: "comparisons"}
+
+
+@dataclass(frozen=True)
+class Computation:
+    """One ЛВР's weights and ranking; vectors keyed by id strings, ranking by id groups."""
+
+    weights: dict[str, float]
+    cr: float | None
+    consistent: bool
+    individual_results: dict[str, float]
+    ranking: list[list[int]]
 
 
 @dataclass(frozen=True)
@@ -519,3 +558,151 @@ def cancel_task(user: AbstractBaseUser, task_id: int) -> TaskDetail:
         task.state = TaskState.CANCELLED
         task.save(update_fields=["state"])
     return _detail_for(task, user)
+
+
+def _participant_task(user: AbstractBaseUser, task_id: int) -> Task:
+    """Load an active task with an open iteration the caller ranks in.
+
+    Checks 404, 403 `not_participant`, 409 `task_not_active`, 409 `iteration_not_open`.
+    """
+    task = _member_task(user, task_id)
+    if not Participant.objects.filter(task=task, user=user).exists():
+        raise errors.PermissionDenied("not_participant", NOT_PARTICIPANT)
+    if task.state != TaskState.ACTIVE:
+        raise errors.Conflict("task_not_active", TASK_NOT_ACTIVE)
+    current = Iteration.objects.filter(task=task).order_by("-number").first()
+    if current is None or current.state != IterationState.OPEN:
+        raise errors.Conflict("iteration_not_open", ITERATION_NOT_OPEN)
+    return task
+
+
+def _invalid(paths: dict[str, list[str]]) -> errors.InvalidInput:
+    return errors.InvalidInput("validation_error", VALIDATION_ERROR, paths)
+
+
+def _direct_weights(criteria: list[str], raw: dict[str, float]) -> dict[str, float]:
+    """`core.normalize_weights` once the keys are exactly the task's criterion ids."""
+    problems = {
+        f"weights.{key}": ["Not a criterion of this task."] for key in raw if key not in criteria
+    }
+    problems |= {
+        f"weights.{key}": ["Missing weight of this criterion."]
+        for key in criteria
+        if key not in raw
+    }
+    if not problems and not any(raw.values()):
+        problems["weights"] = ["The weights must not all be zero."]
+    if problems:
+        raise _invalid(problems)
+    return normalize_weights({key: raw[key] for key in criteria})
+
+
+def _saaty_value(value: float) -> float | None:
+    """The Saaty scale value within `SAATY_TOLERANCE` of `value`, or `None`."""
+    return next((saaty for saaty in SAATY_VALUES if abs(value - saaty) <= SAATY_TOLERANCE), None)
+
+
+def _ahp_comparisons(
+    criteria: list[str], comparisons: list[dict[str, Any]]
+) -> dict[tuple[str, str], float]:
+    """The snapped value of every pair, once each pair is given exactly once in position order.
+
+    Every problem is reported at once, keyed by the path of the comparison at fault.
+    """
+    expected = {(first, second) for i, first in enumerate(criteria) for second in criteria[i + 1 :]}
+    given: set[tuple[str, str]] = set()
+    snapped: dict[tuple[str, str], float] = {}
+    problems: dict[str, list[str]] = {}
+    for index, comparison in enumerate(comparisons):
+        pair = (str(comparison["first"]), str(comparison["second"]))
+        if pair not in expected:
+            problems[f"comparisons.{index}"] = [PAIR_UNEXPECTED]
+        elif pair in given:
+            problems[f"comparisons.{index}"] = [PAIR_REPEATED]
+        given.add(pair)
+        value = _saaty_value(comparison["value"])
+        if value is None:
+            problems[f"comparisons.{index}.value"] = [NOT_SAATY_VALUE]
+        elif pair in expected:
+            snapped.setdefault(pair, value)
+    missing = sorted(
+        expected - given,
+        key=lambda pair: (criteria.index(pair[0]), criteria.index(pair[1])),
+    )
+    if missing:
+        problems["comparisons"] = [
+            f"Missing the comparison of {first} with {second}." for first, second in missing
+        ]
+    if problems:
+        raise _invalid(problems)
+    return snapped
+
+
+def _check_method_fields(entered: dict[str, Any]) -> None:
+    """The body carries the field of its method and not the other one."""
+    problems: dict[str, list[str]] = {}
+    for method, field in METHOD_FIELDS.items():
+        if method == entered["method"] and field not in entered:
+            problems[field] = [f"Required for the {method} method."]
+        elif method != entered["method"] and field in entered:
+            problems[field] = [f"Only for the {method} method."]
+    if problems:
+        raise _invalid(problems)
+
+
+def _computed_weights(
+    criteria: list[str], entered: dict[str, Any]
+) -> tuple[dict[str, float], float | None, bool]:
+    """Weights, CR (`None` for direct) and consistency from the body as sent.
+
+    Too many criteria for AHP is reported first: no body fixes it, only direct weights.
+    """
+    if entered["method"] == WeightMethod.AHP and len(criteria) > MAX_AHP_CRITERIA:
+        raise errors.InvalidInput("ahp_too_many_criteria", AHP_TOO_MANY_CRITERIA)
+    _check_method_fields(entered)
+    if entered["method"] == WeightMethod.DIRECT:
+        return _direct_weights(criteria, entered["weights"]), None, True
+    result = ahp_weights(criteria, _ahp_comparisons(criteria, entered["comparisons"]))
+    return result.weights, result.cr, is_consistent(result)
+
+
+def _compute(task: Task, entered: dict[str, Any]) -> Computation:
+    """Weights, then `core.wsm` over the active alternatives' stored normalised rows."""
+    criteria = [
+        str(criterion_id)
+        for criterion_id in Criterion.objects.filter(task=task)
+        .order_by("position")
+        .values_list("id", flat=True)
+    ]
+    active = list(
+        Alternative.objects.filter(task=task, eliminated_in__isnull=True)
+        .order_by("position")
+        .values_list("id", flat=True)
+    )
+    weights, cr, consistent = _computed_weights(criteria, entered)
+    # Started tasks always have the matrix stored; it is read, never recomputed.
+    assert task.normalised_matrix is not None
+    rows = {
+        str(alternative_id): task.normalised_matrix[str(alternative_id)]
+        for alternative_id in active
+    }
+    results = wsm(rows, weights)
+    position = {str(alternative_id): index for index, alternative_id in enumerate(active)}
+    ranking = [
+        [int(key) for key in sorted(group, key=position.__getitem__)]
+        for group in ranking_from_results(results).groups
+    ]
+    return Computation(
+        weights=weights,
+        cr=cr,
+        consistent=consistent,
+        individual_results=results,
+        ranking=ranking,
+    )
+
+
+def preview(user: AbstractBaseUser, task_id: int, entered: dict[str, Any]) -> Computation:
+    """An ЛВР's ranking from trial weights; nothing is recorded, so it is allowed after
+    the caller's own submission."""
+    task = _participant_task(user, task_id)
+    return _compute(task, entered)

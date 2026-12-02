@@ -16,7 +16,7 @@ CR_THRESHOLD: Final = 0.10
 
 MAX_AHP_CRITERIA: Final = 10
 
-# Saaty's 1-9 scale and its reciprocals; the API schema restricts input to the 17 values.
+# Saaty's 1-9 scale and its reciprocals; the decisions service restricts input to the 17 values.
 _MIN_COMPARISON: Final = 1 / 9
 _MAX_COMPARISON: Final = 9.0
 
