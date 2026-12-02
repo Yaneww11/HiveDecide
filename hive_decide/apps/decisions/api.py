@@ -2,6 +2,7 @@ from django.http import HttpRequest
 from ninja import Router, Status
 
 from hive_decide.apps.decisions import services
+from hive_decide.apps.decisions.models import Submission
 from hive_decide.apps.decisions.schemas import (
     CoordinatorTaskOut,
     JoinCodeOut,
@@ -11,6 +12,7 @@ from hive_decide.apps.decisions.schemas import (
     ParticipantOut,
     ParticipantTaskOut,
     PreviewOut,
+    SubmissionOut,
     TaskCreateIn,
     TaskSummaryOut,
     TaskUpdateIn,
@@ -25,6 +27,17 @@ TASK_FIELDS = tuple(
     for field in ParticipantTaskOut.model_fields
     if field not in ("matrix", "current_iteration")
 )
+
+
+def submission_out(submission: Submission) -> SubmissionOut:
+    """The stored results (`Computation.results`) next to the submission's own fields."""
+    return SubmissionOut(
+        id=submission.pk,
+        iteration=submission.iteration.number,
+        entered_weights=submission.entered_weights,
+        submitted_at=submission.submitted_at,
+        **submission.results,
+    )
 
 
 def task_out(detail: services.TaskDetail) -> CoordinatorTaskOut | ParticipantTaskOut:
@@ -112,3 +125,9 @@ def cancel_task(request: HttpRequest, task_id: int):
 @tasks_router.post("/{int:task_id}/preview", response=PreviewOut)
 def preview(request: HttpRequest, task_id: int, payload: WeightsIn):
     return services.preview(request.auth, task_id, payload.model_dump(exclude_unset=True))
+
+
+@tasks_router.post("/{int:task_id}/submission", response={201: SubmissionOut})
+def submit(request: HttpRequest, task_id: int, payload: WeightsIn):
+    submission = services.submit(request.auth, task_id, payload.model_dump(exclude_unset=True))
+    return Status(201, submission_out(submission))

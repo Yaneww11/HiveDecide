@@ -6,12 +6,22 @@ from django.contrib.auth import get_user_model
 from django.test import Client
 from ninja_jwt.tokens import AccessToken
 
-from hive_decide.apps.decisions.models import Participant, Task
+from hive_decide.apps.decisions.models import Iteration, IterationState, Participant, Task
 
 User = get_user_model()
 
 TASKS_URL = "/api/v1/tasks"
 EMPTY_MATRIX = {"alternatives": [], "criteria": [], "scores": []}
+LAPTOPS = {
+    "alternatives": [{"name": "Atlas"}, {"name": "Borea"}, {"name": "Cirrus"}],
+    "criteria": [
+        {"name": "Price", "direction": "min"},
+        {"name": "Battery", "direction": "max"},
+    ],
+    "scores": [[1200.0, 10.0], [1000.0, 8.0], [800.0, 5.0]],
+}
+# Fails the input rules, so each access check must come before them.
+BAD_WEIGHTS = {"method": "direct", "weights": {"999999": 1}}
 
 TASK_NOT_FOUND = {
     "code": "task_not_found",
@@ -80,3 +90,58 @@ def join(task_id: int, user: Any) -> None:
 def set_state(task_id: int, state: str) -> None:
     # Start and finish are later tickets; tests put the task in the state directly.
     Task.objects.filter(pk=task_id).update(state=state)
+
+
+def matrix_with_criteria(count: int) -> dict[str, Any]:
+    """Two alternatives on `count` maximised criteria."""
+    return {
+        "alternatives": [{"name": "Atlas"}, {"name": "Borea"}],
+        "criteria": [{"name": f"C{j}", "direction": "max"} for j in range(count)],
+        "scores": [[1.0 + j for j in range(count)], [2.0] * count],
+    }
+
+
+def started_task(
+    coordinator: Any,
+    member: Any,
+    matrix_body: dict[str, Any] = LAPTOPS,
+    others: tuple[Any, ...] = (),
+    **params: Any,
+) -> dict[str, Any]:
+    """An active task on `matrix_body` with `member` and `others` joined, with its
+    alternative and criterion ids in position order."""
+    task_id = create_task(coordinator, **params).json()["id"]
+    client = client_for(coordinator)
+    matrix = client.put(
+        f"{task_url(task_id)}/matrix", matrix_body, content_type="application/json"
+    ).json()
+    for user in (member, *others):
+        join(task_id, user)
+    assert client.post(f"{task_url(task_id)}/start").status_code == 200
+    return {
+        "id": task_id,
+        "alternatives": [item["id"] for item in matrix["alternatives"]],
+        "criteria": [item["id"] for item in matrix["criteria"]],
+    }
+
+
+def ahp(*comparisons: tuple[int, int, float]) -> dict[str, Any]:
+    return {
+        "method": "ahp",
+        "comparisons": [
+            {"first": first, "second": second, "value": value}
+            for first, second, value in comparisons
+        ],
+    }
+
+
+def close_current_iteration(task_id: int) -> None:
+    # Closing is a later ticket; a GCBIM iteration waiting for the leader is `closed`.
+    Iteration.objects.filter(task_id=task_id).update(state=IterationState.CLOSED)
+
+
+def post_weights(user: Any, task_id: int, action: str, body: Any):
+    """POST a weights body to `preview` or `submission`."""
+    return client_for(user).post(
+        f"{task_url(task_id)}/{action}", body, content_type="application/json"
+    )

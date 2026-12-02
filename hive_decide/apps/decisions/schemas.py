@@ -1,5 +1,5 @@
 from datetime import datetime
-from typing import Annotated
+from typing import Annotated, Any
 
 from ninja import Schema
 from pydantic import Field, StringConstraints
@@ -179,3 +179,16 @@ class PreviewOut(Schema):
     consistent: bool
     individual_results: dict[str, float]
     ranking: list[list[int]]
+
+
+class SubmissionOut(Schema):
+    """An ЛВР's own submission: the weights as entered and what was computed from them."""
+
+    id: int
+    iteration: int
+    entered_weights: dict[str, Any]
+    weights: dict[str, float]
+    cr: float | None
+    individual_results: dict[str, float]
+    ranking: list[list[int]]
+    submitted_at: datetime

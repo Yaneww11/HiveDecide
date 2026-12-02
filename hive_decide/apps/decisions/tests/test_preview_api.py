@@ -12,65 +12,23 @@ from hive_decide.apps.decisions.models import (
     Submission,
 )
 from hive_decide.apps.decisions.tests.helpers import (
+    BAD_WEIGHTS,
     ITERATION_NOT_OPEN,
     NOT_PARTICIPANT,
     TASK_NOT_ACTIVE,
     TASK_NOT_FOUND,
-    client_for,
-    create_task,
+    ahp,
+    close_current_iteration,
     invalid_input,
-    join,
+    matrix_with_criteria,
+    post_weights,
     set_state,
-    task_url,
+    started_task,
 )
-
-LAPTOPS = {
-    "alternatives": [{"name": "Atlas"}, {"name": "Borea"}, {"name": "Cirrus"}],
-    "criteria": [
-        {"name": "Price", "direction": "min"},
-        {"name": "Battery", "direction": "max"},
-    ],
-    "scores": [[1200.0, 10.0], [1000.0, 8.0], [800.0, 5.0]],
-}
-
-
-def matrix_with_criteria(count: int) -> dict[str, Any]:
-    """Two alternatives on `count` maximised criteria."""
-    return {
-        "alternatives": [{"name": "Atlas"}, {"name": "Borea"}],
-        "criteria": [{"name": f"C{j}", "direction": "max"} for j in range(count)],
-        "scores": [[1.0 + j for j in range(count)], [2.0] * count],
-    }
-
-
-def started_task(
-    coordinator: Any,
-    member: Any,
-    matrix_body: dict[str, Any] = LAPTOPS,
-    others: tuple[Any, ...] = (),
-    **params: Any,
-) -> dict[str, Any]:
-    """An active task on `matrix_body` with `member` and `others` joined, with its
-    alternative and criterion ids in position order."""
-    task_id = create_task(coordinator, **params).json()["id"]
-    client = client_for(coordinator)
-    matrix = client.put(
-        f"{task_url(task_id)}/matrix", matrix_body, content_type="application/json"
-    ).json()
-    for user in (member, *others):
-        join(task_id, user)
-    assert client.post(f"{task_url(task_id)}/start").status_code == 200
-    return {
-        "id": task_id,
-        "alternatives": [item["id"] for item in matrix["alternatives"]],
-        "criteria": [item["id"] for item in matrix["criteria"]],
-    }
 
 
 def preview(user: Any, task_id: int, body: Any):
-    return client_for(user).post(
-        f"{task_url(task_id)}/preview", body, content_type="application/json"
-    )
+    return post_weights(user, task_id, "preview", body)
 
 
 @pytest.mark.django_db
@@ -117,16 +75,6 @@ def test_an_ahp_value_close_to_one_third_is_snapped_to_it(coordinator, member) -
     assert body["cr"] == 0.0
     assert body["consistent"] is True
     assert body["ranking"] == [[atlas], [borea], [cirrus]]
-
-
-def ahp(*comparisons: tuple[int, int, float]) -> dict[str, Any]:
-    return {
-        "method": "ahp",
-        "comparisons": [
-            {"first": first, "second": second, "value": value}
-            for first, second, value in comparisons
-        ],
-    }
 
 
 SAATY_ONLY = ["Must be one of Saaty's values 1 to 9 or 1/2 to 1/9."]
@@ -340,15 +288,6 @@ def test_the_fields_must_match_the_method(coordinator, member, body, errors) -> 
 
     assert response.status_code == 422
     assert response.json() == invalid_input(errors)
-
-
-# Fails the input rules, so each access check must come before them.
-BAD_WEIGHTS = {"method": "direct", "weights": {"999999": 1}}
-
-
-def close_current_iteration(task_id: int) -> None:
-    # Closing is a later ticket; a GCBIM iteration waiting for the leader is `closed`.
-    Iteration.objects.filter(task_id=task_id).update(state=IterationState.CLOSED)
 
 
 @pytest.mark.django_db

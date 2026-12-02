@@ -42,6 +42,7 @@ from hive_decide.core.normalization import Direction as CoreDirection
 from hive_decide.core.normalization import normalize
 from hive_decide.core.ranking import ranking_from_results
 from hive_decide.core.weights import (
+    CR_THRESHOLD,
     MAX_AHP_CRITERIA,
     ahp_weights,
     is_consistent,
@@ -72,6 +73,8 @@ TASK_NOT_READY = "The task is not ready to start."
 TASK_NOT_ACTIVE = "The task is not active."
 NOT_PARTICIPANT = "Only a participant of the task may do this."
 ITERATION_NOT_OPEN = "The current iteration is not open for submissions."
+ALREADY_SUBMITTED = "You have already submitted in this iteration."
+CR_TOO_HIGH = f"The comparisons are too inconsistent (CR above {CR_THRESHOLD:.2f}); revise them."
 VALIDATION_ERROR = "The request body or parameters are invalid."
 AHP_TOO_MANY_CRITERIA = f"AHP allows at most {MAX_AHP_CRITERIA} criteria; use direct weights."
 PAIR_UNEXPECTED = "Not a pair of this task's criteria with first before second in position order."
@@ -112,6 +115,15 @@ class Computation:
     consistent: bool
     individual_results: dict[str, float]
     ranking: list[list[int]]
+
+    def results(self) -> dict[str, Any]:
+        """What a `Submission` stores in `results`; `consistent` follows from `cr`."""
+        return {
+            "weights": self.weights,
+            "cr": self.cr,
+            "individual_results": self.individual_results,
+            "ranking": self.ranking,
+        }
 
 
 @dataclass(frozen=True)
@@ -560,20 +572,30 @@ def cancel_task(user: AbstractBaseUser, task_id: int) -> TaskDetail:
     return _detail_for(task, user)
 
 
-def _participant_task(user: AbstractBaseUser, task_id: int) -> Task:
-    """Load an active task with an open iteration the caller ranks in.
+@dataclass(frozen=True)
+class Participation:
+    """The caller's `Participant` record in an active task, with its open iteration."""
+
+    task: Task
+    participant: Participant
+    iteration: Iteration
+
+
+def _participation(user: AbstractBaseUser, task_id: int, *, lock: bool = False) -> Participation:
+    """Load the caller's place in an active task with an open iteration.
 
     Checks 404, 403 `not_participant`, 409 `task_not_active`, 409 `iteration_not_open`.
     """
-    task = _member_task(user, task_id)
-    if not Participant.objects.filter(task=task, user=user).exists():
+    task = _member_task(user, task_id, lock=lock)
+    participant = Participant.objects.filter(task=task, user=user).first()
+    if participant is None:
         raise errors.PermissionDenied("not_participant", NOT_PARTICIPANT)
     if task.state != TaskState.ACTIVE:
         raise errors.Conflict("task_not_active", TASK_NOT_ACTIVE)
-    current = Iteration.objects.filter(task=task).order_by("-number").first()
-    if current is None or current.state != IterationState.OPEN:
+    iteration = Iteration.objects.filter(task=task).order_by("-number").first()
+    if iteration is None or iteration.state != IterationState.OPEN:
         raise errors.Conflict("iteration_not_open", ITERATION_NOT_OPEN)
-    return task
+    return Participation(task=task, participant=participant, iteration=iteration)
 
 
 def _invalid(paths: dict[str, list[str]]) -> errors.InvalidInput:
@@ -704,5 +726,28 @@ def _compute(task: Task, entered: dict[str, Any]) -> Computation:
 def preview(user: AbstractBaseUser, task_id: int, entered: dict[str, Any]) -> Computation:
     """An ЛВР's ranking from trial weights; nothing is recorded, so it is allowed after
     the caller's own submission."""
-    task = _participant_task(user, task_id)
-    return _compute(task, entered)
+    return _compute(_participation(user, task_id).task, entered)
+
+
+def submit(user: AbstractBaseUser, task_id: int, entered: dict[str, Any]) -> Submission:
+    """Record an ЛВР's weights and ranking for the open iteration, once.
+
+    The task row lock serialises submissions with each other and with cancel;
+    the unique (iteration, participant) constraint is the second guard.
+    """
+    with transaction.atomic():
+        participation = _participation(user, task_id, lock=True)
+        if Submission.objects.filter(
+            iteration=participation.iteration, participant=participation.participant
+        ).exists():
+            raise errors.Conflict("already_submitted", ALREADY_SUBMITTED)
+        computation = _compute(participation.task, entered)
+        if not computation.consistent:
+            # Only AHP sets `consistent` to false, so `cr` is a number here.
+            raise errors.InvalidInput("cr_too_high", CR_TOO_HIGH, {"cr": [computation.cr]})
+        return Submission.objects.create(
+            iteration=participation.iteration,
+            participant=participation.participant,
+            entered_weights=entered,
+            results=computation.results(),
+        )

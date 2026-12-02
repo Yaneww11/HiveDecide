@@ -1,3 +1,4 @@
+from collections.abc import Mapping, Sequence
 from typing import Any
 
 from django.db import connection
@@ -58,7 +59,7 @@ def create_api(urls_namespace: str = "api-1") -> NinjaAPI:
         status: int,
         code: str,
         detail: str,
-        errors_by_field: dict[str, list[str]] | None = None,
+        errors_by_field: Mapping[str, Sequence[str | float]] | None = None,
     ) -> HttpResponse:
         body = {"code": code, "detail": detail, "errors": errors_by_field or {}}
         return api.create_response(request, body, status=status)
