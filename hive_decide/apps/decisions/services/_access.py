@@ -9,6 +9,8 @@ from hive_decide.apps.decisions.models import Participant, Task, TaskState
 TASK_NOT_FOUND = "No such task, or you are not a member of it."
 NOT_COORDINATOR = "Only the coordinator of the task may do this."
 TASK_NOT_DRAFT = "The task has started and can no longer be changed."
+TASK_NOT_ACTIVE = "The task is not active."
+VALIDATION_ERROR = "The request body or parameters are invalid."
 
 
 def member_filter(user: AbstractBaseUser) -> Q:

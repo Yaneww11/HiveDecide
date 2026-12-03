@@ -6,6 +6,7 @@ from hive_decide.apps.decisions.schemas import (
     CoordinatorTaskOut,
     JoinCodeOut,
     JoinIn,
+    LeaderChoiceIn,
     MatrixIn,
     MatrixOut,
     ParticipantOut,
@@ -17,7 +18,7 @@ from hive_decide.apps.decisions.schemas import (
     TaskUpdateIn,
     WeightsIn,
 )
-from hive_decide.apps.decisions.services import drafts, iterations
+from hive_decide.apps.decisions.services import drafts, iterations, results
 from hive_decide.apps.decisions.services.task_detail import TaskDetail
 
 tasks_router = Router(tags=["tasks"])
@@ -132,3 +133,18 @@ def preview(request: HttpRequest, task_id: int, payload: WeightsIn):
 def submit(request: HttpRequest, task_id: int, payload: WeightsIn):
     submission = iterations.submit(request.auth, task_id, payload.model_dump(exclude_unset=True))
     return Status(201, submission_out(submission))
+
+
+@tasks_router.post(
+    "/{int:task_id}/iterations/{int:number}/leader-choice", response=CoordinatorTaskOut
+)
+def leader_choice(request: HttpRequest, task_id: int, number: int, payload: LeaderChoiceIn):
+    detail = results.choose(
+        request.auth,
+        task_id,
+        number,
+        payload.source,
+        payload.submission_id,
+        payload.decision,
+    )
+    return task_out(detail)

@@ -28,6 +28,8 @@ from hive_decide.apps.decisions.models import (
     TaskState,
 )
 from hive_decide.apps.decisions.services._access import (
+    TASK_NOT_ACTIVE,
+    VALIDATION_ERROR,
     coordinator_task,
     draft_task_of_coordinator,
     member_task,
@@ -55,12 +57,10 @@ from hive_decide.core.weights import (
 from hive_decide.core.wsm import wsm
 
 TASK_NOT_READY = "The task is not ready to start."
-TASK_NOT_ACTIVE = "The task is not active."
 NOT_PARTICIPANT = "Only a participant of the task may do this."
 ITERATION_NOT_OPEN = "The current iteration is not open for submissions."
 ALREADY_SUBMITTED = "You have already submitted in this iteration."
 CR_TOO_HIGH = f"The comparisons are too inconsistent (CR above {CR_THRESHOLD:.2f}); revise them."
-VALIDATION_ERROR = "The request body or parameters are invalid."
 AHP_TOO_MANY_CRITERIA = f"AHP allows at most {MAX_AHP_CRITERIA} criteria; use direct weights."
 PAIR_UNEXPECTED = "Not a pair of this task's criteria with first before second in position order."
 PAIR_REPEATED = "This pair is given more than once."
@@ -455,6 +455,18 @@ def _close_if_complete(task: Task, iteration: Iteration) -> None:
     iteration.save(update_fields=["snapshot", "state", "closed_at"])
 
 
+def open_next_or_finish(task: Task, iteration: Iteration, *, finish: bool) -> None:
+    """End a resolved iteration: finish the task, or open the next iteration.
+
+    Shared by BIMBee1 elimination and the GCBIM leader's choice; runs under the task lock.
+    """
+    if finish:
+        task.state = TaskState.FINISHED
+        task.save(update_fields=["state"])
+    else:
+        Iteration.objects.create(task=task, number=iteration.number + 1)
+
+
 def _eliminate(
     task: Task,
     iteration: Iteration,
@@ -477,9 +489,6 @@ def _eliminate(
         alternative_id for alternative_id in active if str(alternative_id) in elimination.eliminated
     ]
     Alternative.objects.filter(pk__in=eliminated).update(eliminated_in=iteration.number)
-    if len(active) - len(eliminated) == task.t or iteration.number == task.max_iterations:
-        task.state = TaskState.FINISHED
-        task.save(update_fields=["state"])
-    else:
-        Iteration.objects.create(task=task, number=iteration.number + 1)
+    finish = len(active) - len(eliminated) == task.t or iteration.number == task.max_iterations
+    open_next_or_finish(task, iteration, finish=finish)
     return {"boundary": _boundary_json(elimination.boundary), "eliminated": eliminated}

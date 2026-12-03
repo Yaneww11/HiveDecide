@@ -7,10 +7,12 @@ from pydantic import Field, StringConstraints
 from hive_decide.apps.decisions.models import (
     Aggregation,
     AgreementCoefficient,
+    ChosenSource,
     Direction,
     GroupMethod,
     IndividualMethod,
     IterationState,
+    LeaderDecision,
     TaskState,
 )
 from hive_decide.apps.decisions.services.drafts import TaskRole
@@ -193,3 +195,15 @@ class SubmissionOut(Schema):
     individual_results: dict[str, float]
     ranking: list[list[int]]
     submitted_at: datetime
+
+
+class LeaderChoiceIn(Schema):
+    """The GCBIM leader's ranking of a closed iteration and what happens next.
+
+    `submission_id` names the chosen submission; whether it must be given follows from
+    `source` and is checked by the service.
+    """
+
+    source: ChosenSource
+    submission_id: int | None = None
+    decision: LeaderDecision

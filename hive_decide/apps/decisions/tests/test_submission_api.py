@@ -5,7 +5,7 @@ from typing import Any
 
 import pytest
 
-from hive_decide.apps.decisions.models import Iteration, Submission
+from hive_decide.apps.decisions.models import Submission
 from hive_decide.apps.decisions.tests.helpers import (
     BAD_WEIGHTS,
     ITERATION_NOT_OPEN,
@@ -271,8 +271,12 @@ def test_a_new_iteration_takes_a_new_submission(coordinator, member) -> None:
     task = started_task(coordinator, member)
     submit(member, task["id"], equal_weights(task))
     close_current_iteration(task["id"])
-    # Set up directly: the GCBIM leader opens the next iteration in plan step 6.
-    Iteration.objects.create(task_id=task["id"], number=2)
+    continued = client_for(coordinator).post(
+        f"{task_url(task['id'])}/iterations/1/leader-choice",
+        {"source": "group", "submission_id": None, "decision": "continue"},
+        content_type="application/json",
+    )
+    assert continued.status_code == 200
 
     response = submit(member, task["id"], equal_weights(task))
 
