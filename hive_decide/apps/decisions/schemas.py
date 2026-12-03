@@ -13,7 +13,8 @@ from hive_decide.apps.decisions.models import (
     IterationState,
     TaskState,
 )
-from hive_decide.apps.decisions.services import TaskRole, WeightMethod
+from hive_decide.apps.decisions.services.drafts import TaskRole
+from hive_decide.apps.decisions.services.iterations import WeightMethod
 
 # Blank names pass here so the service can answer with its own `name_invalid` code.
 TaskName = Annotated[str, StringConstraints(strip_whitespace=True, max_length=200)]

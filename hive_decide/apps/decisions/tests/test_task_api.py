@@ -6,8 +6,8 @@ import pytest
 from django.db import IntegrityError
 from django.test import Client
 
-from hive_decide.apps.decisions import services
 from hive_decide.apps.decisions.models import Alternative, Criterion, Participant, Score, Task
+from hive_decide.apps.decisions.services import drafts
 from hive_decide.apps.decisions.tests.helpers import (
     EMPTY_MATRIX,
     NOT_COORDINATOR,
@@ -121,7 +121,7 @@ def test_a_join_code_clash_is_retried_with_a_new_code(coordinator, monkeypatch) 
     taken = create_task(coordinator).json()["join_code"]
     # The first eight draws repeat the taken code, the next eight spell a fresh one.
     draws = iter(taken + "ABCDEFGH")
-    monkeypatch.setattr(services.secrets, "choice", lambda alphabet: next(draws))
+    monkeypatch.setattr(drafts.secrets, "choice", lambda alphabet: next(draws))
 
     response = create_task(coordinator)
 
@@ -133,7 +133,7 @@ def test_a_join_code_clash_is_retried_with_a_new_code(coordinator, monkeypatch) 
 @pytest.mark.django_db
 def test_join_code_generation_gives_up_after_repeated_clashes(coordinator, monkeypatch) -> None:
     taken = create_task(coordinator).json()["join_code"]
-    monkeypatch.setattr(services.secrets, "choice", lambda alphabet: taken[0])
+    monkeypatch.setattr(drafts.secrets, "choice", lambda alphabet: taken[0])
     Task.objects.update(join_code=taken[0] * 8)
 
     with pytest.raises(IntegrityError):

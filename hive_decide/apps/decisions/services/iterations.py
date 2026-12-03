@@ -1,28 +1,15 @@
-"""Task services: every role, state and input rule of the `decisions` app.
+"""Iteration services: start and cancel a task, preview and submit weights, and close an
+iteration, with BIMBee1 elimination.
 
 Services raise `hive_decide.errors` classes and never know about HTTP.
 """
 
 import math
-import secrets
-from collections import Counter
 from dataclasses import dataclass
 from typing import Any
 
 from django.contrib.auth.base_user import AbstractBaseUser
-from django.db import IntegrityError, models, transaction
-from django.db.models import (
-    Case,
-    Exists,
-    F,
-    Func,
-    OuterRef,
-    Q,
-    QuerySet,
-    Subquery,
-    Value,
-    When,
-)
+from django.db import models, transaction
 from django.utils import timezone
 
 from hive_decide import errors
@@ -40,6 +27,12 @@ from hive_decide.apps.decisions.models import (
     Task,
     TaskState,
 )
+from hive_decide.apps.decisions.services._access import (
+    coordinator_task,
+    draft_task_of_coordinator,
+    member_task,
+)
+from hive_decide.apps.decisions.services.task_detail import TaskDetail, detail_for
 from hive_decide.core.aggregation import (
     CopelandResult,
     borda,
@@ -61,25 +54,6 @@ from hive_decide.core.weights import (
 )
 from hive_decide.core.wsm import wsm
 
-JOIN_CODE_ALPHABET = "ABCDEFGHJKMNPQRSTVWXYZ23456789"
-JOIN_CODE_LENGTH = 8
-JOIN_CODE_ATTEMPTS = 5
-
-NAME_INVALID = "The name must not be blank."
-TASK_NOT_FOUND = "No such task, or you are not a member of it."
-NOT_COORDINATOR = "Only the coordinator of the task may do this."
-TASK_NOT_DRAFT = "The task has started and can no longer be changed."
-BIMBEE1_PARAMS_ONLY = "t and q apply only to BIMBee1 tasks."
-MAX_MATRIX_SIZE = 20
-MATRIX_TOO_LARGE = (
-    f"A matrix may have at most {MAX_MATRIX_SIZE} alternatives and {MAX_MATRIX_SIZE} criteria."
-)
-MATRIX_SHAPE_INVALID = (
-    "scores needs one row per alternative and one value per criterion in each row."
-)
-NAME_DUPLICATE = "Alternative names, and criterion names, must be unique ignoring case."
-JOIN_CODE_INVALID = "No task has this join code."
-PARTICIPANT_NOT_FOUND = "This task has no such participant."
 TASK_NOT_READY = "The task is not ready to start."
 TASK_NOT_ACTIVE = "The task is not active."
 NOT_PARTICIPANT = "Only a participant of the task may do this."
@@ -94,17 +68,7 @@ NOT_SAATY_VALUE = "Must be one of Saaty's values 1 to 9 or 1/2 to 1/9."
 SAATY_VALUES = tuple(float(v) for v in range(1, 10)) + tuple(1 / v for v in range(2, 10))
 # Wide enough for 1/3 typed as 0.333333, far narrower than the gap between 1/8 and 1/9.
 SAATY_TOLERANCE = 1e-6
-LEADER_MUST_PARTICIPATE = (
-    "The coordinator of a GCBIM task is its leader and must stay a participant."
-)
 CORE_DIRECTIONS = {Direction.MAX: CoreDirection.MAXIMIZE, Direction.MIN: CoreDirection.MINIMIZE}
-
-
-class TaskRole(models.TextChoices):
-    """The caller's role in a task; a coordinator who also joined is listed as coordinator."""
-
-    COORDINATOR = "coordinator"
-    PARTICIPANT = "participant"
 
 
 class WeightMethod(models.TextChoices):
@@ -135,375 +99,6 @@ class Computation:
             "individual_results": self.individual_results,
             "ranking": self.ranking,
         }
-
-
-@dataclass(frozen=True)
-class TaskDetail:
-    """One task as its caller sees it; the API picks the schema from `is_coordinator`."""
-
-    task: Task
-    is_coordinator: bool
-    is_participant: bool
-    matrix: dict[str, list[Any]]
-    current_iteration: dict[str, Any] | None
-
-
-def _new_join_code() -> str:
-    return "".join(secrets.choice(JOIN_CODE_ALPHABET) for _ in range(JOIN_CODE_LENGTH))
-
-
-def _is_join_code_clash(error: IntegrityError) -> bool:
-    constraint_name = getattr(getattr(error.__cause__, "diag", None), "constraint_name", None)
-    return constraint_name == "task_join_code_unique"
-
-
-def _save_with_new_join_code(task: Task) -> None:
-    """Save the task with a fresh join code, retrying when the code is already taken."""
-    for attempt in range(1, JOIN_CODE_ATTEMPTS + 1):
-        task.join_code = _new_join_code()
-        # The savepoint keeps the outer transaction usable after a clash.
-        try:
-            with transaction.atomic():
-                task.save()
-                return
-        except IntegrityError as error:
-            if attempt == JOIN_CODE_ATTEMPTS or not _is_join_code_clash(error):
-                raise
-
-
-def _clean_name(name: str) -> str:
-    name = name.strip()
-    if not name:
-        raise errors.InvalidInput("name_invalid", NAME_INVALID, {"name": [NAME_INVALID]})
-    return name
-
-
-def _matrix_view(
-    alternatives: list[Alternative],
-    criteria: list[Criterion],
-    values: dict[tuple[int, int], float],
-) -> dict[str, list[Any]]:
-    """The API shape: items in position order and the n x k table, `None` for empty cells."""
-    return {
-        "alternatives": [
-            {"id": alternative.pk, "name": alternative.name} for alternative in alternatives
-        ],
-        "criteria": [
-            {"id": criterion.pk, "name": criterion.name, "direction": criterion.direction}
-            for criterion in criteria
-        ],
-        "scores": [
-            [values.get((alternative.pk, criterion.pk)) for criterion in criteria]
-            for alternative in alternatives
-        ],
-    }
-
-
-def _read_matrix(task: Task) -> dict[str, list[Any]]:
-    """Load the task's matrix in three queries, whatever its size."""
-    alternatives = list(Alternative.objects.filter(task=task).order_by("position"))
-    criteria = list(Criterion.objects.filter(task=task).order_by("position"))
-    cells = Score.objects.filter(alternative__task=task).values_list(
-        "alternative_id", "criterion_id", "value"
-    )
-    values = {
-        (alternative_id, criterion_id): value for alternative_id, criterion_id, value in cells
-    }
-    return _matrix_view(alternatives, criteria, values)
-
-
-def _count_of(queryset: QuerySet[Any]) -> Subquery:
-    """A subquery counting the rows of `queryset`, to annotate without a GROUP BY join."""
-    return Subquery(
-        queryset.order_by().annotate(count=Func(F("pk"), function="COUNT")).values("count")
-    )
-
-
-def _current_iteration(task: Task, user: AbstractBaseUser) -> dict[str, Any] | None:
-    """The highest-numbered iteration with its counts in one query; `None` for a draft."""
-    if task.state == TaskState.DRAFT:
-        return None
-    submissions = Submission.objects.filter(iteration=OuterRef("pk"))
-    return (
-        Iteration.objects.filter(task=task)
-        .annotate(
-            submitted_count=_count_of(submissions),
-            participant_count=_count_of(Participant.objects.filter(task=OuterRef("task"))),
-            has_submitted=Exists(submissions.filter(participant__user=user)),
-        )
-        .order_by("-number")
-        .values("number", "state", "submitted_count", "participant_count", "has_submitted")
-        .first()
-    )
-
-
-def _detail_for(task: Task, user: AbstractBaseUser) -> TaskDetail:
-    return TaskDetail(
-        task=task,
-        is_coordinator=task.coordinator_id == user.pk,
-        is_participant=Participant.objects.filter(task=task, user=user).exists(),
-        matrix=_read_matrix(task),
-        current_iteration=_current_iteration(task, user),
-    )
-
-
-def create_task(user: AbstractBaseUser, name: str, group_method: GroupMethod) -> TaskDetail:
-    """Create a draft task coordinated by `user`.
-
-    Under GCBIM the coordinator is also a participant, because the leader always ranks.
-    """
-    name = _clean_name(name)
-    bimbee1 = group_method == GroupMethod.BIMBEE1
-    task = Task(
-        coordinator=user,
-        name=name,
-        group_method=group_method,
-        t=1 if bimbee1 else None,
-        q=1 if bimbee1 else None,
-    )
-    with transaction.atomic():
-        _save_with_new_join_code(task)
-        if not bimbee1:
-            Participant.objects.create(task=task, user=user)
-    return _detail_for(task, user)
-
-
-def _member_filter(user: AbstractBaseUser) -> Q:
-    return Q(coordinator=user) | Q(
-        Exists(Participant.objects.filter(task=OuterRef("pk"), user=user))
-    )
-
-
-def list_tasks(user: AbstractBaseUser) -> QuerySet[Task]:
-    """The tasks `user` coordinates or participates in, newest first, annotated with `role`."""
-    return (
-        Task.objects.filter(_member_filter(user))
-        .annotate(
-            role=Case(
-                When(coordinator=user, then=Value(TaskRole.COORDINATOR)),
-                default=Value(TaskRole.PARTICIPANT),
-            )
-        )
-        .order_by("-created_at", "-id")
-    )
-
-
-def _member_task(user: AbstractBaseUser, task_id: int, *, lock: bool = False) -> Task:
-    """Load a task the caller is a member of; anyone else cannot learn that it exists."""
-    tasks = Task.objects.filter(_member_filter(user))
-    if lock:
-        # Locks only the task row (`of`), not the rows of the membership subquery.
-        tasks = tasks.select_for_update(of=("self",))
-    task = tasks.filter(pk=task_id).first()
-    if task is None:
-        raise errors.NotFound("task_not_found", TASK_NOT_FOUND)
-    return task
-
-
-def get_task(user: AbstractBaseUser, task_id: int) -> TaskDetail:
-    """One task in the caller's view."""
-    return _detail_for(_member_task(user, task_id), user)
-
-
-def _require_draft(task: Task) -> None:
-    if task.state != TaskState.DRAFT:
-        raise errors.Conflict("task_not_draft", TASK_NOT_DRAFT)
-
-
-def _coordinator_task(user: AbstractBaseUser, task_id: int) -> Task:
-    """Lock a task the caller coordinates, checking 404, then 403.
-
-    Call inside `transaction.atomic()`: the row lock serialises every change of the task.
-    """
-    task = _member_task(user, task_id, lock=True)
-    if task.coordinator_id != user.pk:
-        raise errors.PermissionDenied("not_coordinator", NOT_COORDINATOR)
-    return task
-
-
-def _draft_task_of_coordinator(user: AbstractBaseUser, task_id: int) -> Task:
-    """Lock a task for a draft change, checking 404, then 403, then 409.
-
-    Call inside `transaction.atomic()`: the row lock keeps the change from
-    interleaving with start, which flips the state under the same lock.
-    """
-    task = _coordinator_task(user, task_id)
-    _require_draft(task)
-    return task
-
-
-def _apply_group_method(task: Task, changes: dict[str, Any]) -> None:
-    """Set the group method with its t, q and the coordinator's participant record.
-
-    The record and the defaults change only on an actual switch, so repeating
-    the current method keeps t, q and a BIMBee1 coordinator who joined by code.
-    """
-    group_method = changes.get("group_method", task.group_method)
-    if group_method == GroupMethod.GCBIM:
-        given = [field for field in ("t", "q") if field in changes]
-        if given:
-            raise errors.InvalidInput(
-                "bimbee1_params_only",
-                BIMBEE1_PARAMS_ONLY,
-                {field: [BIMBEE1_PARAMS_ONLY] for field in given},
-            )
-    switched = group_method != task.group_method
-    task.group_method = group_method
-    if group_method == GroupMethod.BIMBEE1:
-        task.t = changes.get("t", 1 if switched else task.t)
-        task.q = changes.get("q", 1 if switched else task.q)
-        if switched:
-            Participant.objects.filter(task=task, user_id=task.coordinator_id).delete()
-    elif switched:
-        task.t = task.q = None
-        Participant.objects.get_or_create(task=task, user_id=task.coordinator_id)
-
-
-def update_task(user: AbstractBaseUser, task_id: int, changes: dict[str, Any]) -> TaskDetail:
-    """Apply a partial update of a draft task's parameters; `changes` holds only given fields."""
-    with transaction.atomic():
-        task = _draft_task_of_coordinator(user, task_id)
-        if "name" in changes:
-            task.name = _clean_name(changes["name"])
-        for field in ("aggregation", "agreement_coefficient", "max_iterations"):
-            if field in changes:
-                setattr(task, field, changes[field])
-        _apply_group_method(task, changes)
-        task.save()
-    return _detail_for(task, user)
-
-
-def delete_task(user: AbstractBaseUser, task_id: int) -> None:
-    """Delete a draft task; its matrix and participants go with it."""
-    with transaction.atomic():
-        _draft_task_of_coordinator(user, task_id).delete()
-
-
-def _duplicate_name_paths(field: str, names: list[str]) -> list[str]:
-    """The path of every name that appears more than once in `names`, ignoring case."""
-    counts = Counter(name.casefold() for name in names)
-    return [f"{field}.{i}.name" for i, name in enumerate(names) if counts[name.casefold()] > 1]
-
-
-def _reject_paths(code: str, message: str, paths: list[str]) -> None:
-    """Refuse the matrix with `message` on every path, when there are any."""
-    if paths:
-        raise errors.InvalidInput(code, message, {path: [message] for path in paths})
-
-
-def _check_matrix(
-    alternatives: list[str],
-    criteria: list[tuple[str, Direction]],
-    scores: list[list[float | None]],
-) -> None:
-    too_large = [
-        field
-        for field, items in (("alternatives", alternatives), ("criteria", criteria))
-        if len(items) > MAX_MATRIX_SIZE
-    ]
-    _reject_paths("matrix_too_large", MATRIX_TOO_LARGE, too_large)
-    if len(scores) != len(alternatives):
-        bad_shape = ["scores"]
-    else:
-        bad_shape = [f"scores.{i}" for i, row in enumerate(scores) if len(row) != len(criteria)]
-    _reject_paths("matrix_shape_invalid", MATRIX_SHAPE_INVALID, bad_shape)
-    duplicates = _duplicate_name_paths("alternatives", alternatives) + _duplicate_name_paths(
-        "criteria", [name for name, _ in criteria]
-    )
-    _reject_paths("name_duplicate", NAME_DUPLICATE, duplicates)
-
-
-def replace_matrix(
-    user: AbstractBaseUser,
-    task_id: int,
-    alternatives: list[str],
-    criteria: list[tuple[str, Direction]],
-    scores: list[list[float | None]],
-) -> dict[str, list[Any]]:
-    """Replace a draft task's whole matrix; `scores[i][j]` is alternative i on criterion j.
-
-    Old rows are deleted and new ones bulk-created, so ids change on every save
-    and the query count does not depend on the matrix size.
-    """
-    with transaction.atomic():
-        task = _draft_task_of_coordinator(user, task_id)
-        _check_matrix(alternatives, criteria, scores)
-        Alternative.objects.filter(task=task).delete()
-        Criterion.objects.filter(task=task).delete()
-        new_alternatives = Alternative.objects.bulk_create(
-            Alternative(task=task, name=name, position=position)
-            for position, name in enumerate(alternatives)
-        )
-        new_criteria = Criterion.objects.bulk_create(
-            Criterion(task=task, name=name, direction=direction, position=position)
-            for position, (name, direction) in enumerate(criteria)
-        )
-        new_scores = Score.objects.bulk_create(
-            Score(alternative=alternative, criterion=criterion, value=value)
-            for alternative, row in zip(new_alternatives, scores, strict=True)
-            for criterion, value in zip(new_criteria, row, strict=True)
-            if value is not None
-        )
-    values = {(score.alternative_id, score.criterion_id): score.value for score in new_scores}
-    return _matrix_view(new_alternatives, new_criteria, values)
-
-
-def _normalise_join_code(code: str) -> str:
-    """Accept the code as people type it: any case, with spaces or dashes between groups."""
-    return code.upper().replace(" ", "").replace("-", "")
-
-
-def join_task(user: AbstractBaseUser, code: str) -> TaskDetail:
-    """Make `user` a participant of the draft task with this join code.
-
-    Joining again changes nothing. A BIMBee1 coordinator joins this way to rank as
-    an ЛВР too; a GCBIM coordinator already has a record from creation.
-    """
-    with transaction.atomic():
-        # Locked like `_draft_task_of_coordinator`, so a join cannot interleave with start.
-        task = Task.objects.select_for_update().filter(join_code=_normalise_join_code(code)).first()
-        if task is None:
-            raise errors.NotFound("join_code_invalid", JOIN_CODE_INVALID)
-        _require_draft(task)
-        Participant.objects.get_or_create(task=task, user=user)
-    return _detail_for(task, user)
-
-
-def list_participants(user: AbstractBaseUser, task_id: int) -> QuerySet[Participant]:
-    """The task's participants in joining order, each annotated with `display_name`."""
-    task = _member_task(user, task_id)
-    return (
-        Participant.objects.filter(task=task)
-        .annotate(display_name=F("user__display_name"))
-        .order_by("joined_at", "id")
-    )
-
-
-def remove_participant(user: AbstractBaseUser, task_id: int, participant_id: int) -> None:
-    """Remove a participant from a draft: the coordinator removes anyone, an ЛВР only themselves.
-
-    The participant is looked up before the role check; every member can list
-    participant ids, so this order reveals nothing.
-    """
-    with transaction.atomic():
-        task = _member_task(user, task_id, lock=True)
-        participant = Participant.objects.filter(task=task, pk=participant_id).first()
-        if participant is None:
-            raise errors.NotFound("participant_not_found", PARTICIPANT_NOT_FOUND)
-        if user.pk not in (task.coordinator_id, participant.user_id):
-            raise errors.PermissionDenied("not_coordinator", NOT_COORDINATOR)
-        _require_draft(task)
-        if task.group_method == GroupMethod.GCBIM and participant.user_id == task.coordinator_id:
-            raise errors.Conflict("leader_must_participate", LEADER_MUST_PARTICIPATE)
-        participant.delete()
-
-
-def replace_join_code(user: AbstractBaseUser, task_id: int) -> str:
-    """Give a draft task a new join code; the old one stops working at once."""
-    with transaction.atomic():
-        task = _draft_task_of_coordinator(user, task_id)
-        _save_with_new_join_code(task)
-    return task.join_code
 
 
 def _normalised_matrix(task: Task) -> dict[str, dict[str, float]]:
@@ -558,7 +153,7 @@ def start_task(user: AbstractBaseUser, task_id: int) -> TaskDetail:
     Every unmet condition is reported at once, so the coordinator can fix them together.
     """
     with transaction.atomic():
-        task = _draft_task_of_coordinator(user, task_id)
+        task = draft_task_of_coordinator(user, task_id)
         unmet = _unmet_start_conditions(task)
         if unmet:
             raise errors.Conflict("task_not_ready", TASK_NOT_READY, unmet)
@@ -566,7 +161,7 @@ def start_task(user: AbstractBaseUser, task_id: int) -> TaskDetail:
         task.state = TaskState.ACTIVE
         task.save(update_fields=["normalised_matrix", "state"])
         Iteration.objects.create(task=task, number=1, state=IterationState.OPEN)
-    return _detail_for(task, user)
+    return detail_for(task, user)
 
 
 def cancel_task(user: AbstractBaseUser, task_id: int) -> TaskDetail:
@@ -575,12 +170,12 @@ def cancel_task(user: AbstractBaseUser, task_id: int) -> TaskDetail:
     A draft is deleted rather than cancelled, so only an active task qualifies.
     """
     with transaction.atomic():
-        task = _coordinator_task(user, task_id)
+        task = coordinator_task(user, task_id)
         if task.state != TaskState.ACTIVE:
             raise errors.Conflict("task_not_active", TASK_NOT_ACTIVE)
         task.state = TaskState.CANCELLED
         task.save(update_fields=["state"])
-    return _detail_for(task, user)
+    return detail_for(task, user)
 
 
 @dataclass(frozen=True)
@@ -597,7 +192,7 @@ def _participation(user: AbstractBaseUser, task_id: int, *, lock: bool = False) 
 
     Checks 404, 403 `not_participant`, 409 `task_not_active`, 409 `iteration_not_open`.
     """
-    task = _member_task(user, task_id, lock=lock)
+    task = member_task(user, task_id, lock=lock)
     participant = Participant.objects.filter(task=task, user=user).first()
     if participant is None:
         raise errors.PermissionDenied("not_participant", NOT_PARTICIPANT)

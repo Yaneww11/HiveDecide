@@ -1,7 +1,6 @@
 from django.http import HttpRequest
 from ninja import Router, Status
 
-from hive_decide.apps.decisions import services
 from hive_decide.apps.decisions.models import Submission
 from hive_decide.apps.decisions.schemas import (
     CoordinatorTaskOut,
@@ -18,6 +17,8 @@ from hive_decide.apps.decisions.schemas import (
     TaskUpdateIn,
     WeightsIn,
 )
+from hive_decide.apps.decisions.services import drafts, iterations
+from hive_decide.apps.decisions.services.task_detail import TaskDetail
 
 tasks_router = Router(tags=["tasks"])
 
@@ -40,7 +41,7 @@ def submission_out(submission: Submission) -> SubmissionOut:
     )
 
 
-def task_out(detail: services.TaskDetail) -> CoordinatorTaskOut | ParticipantTaskOut:
+def task_out(detail: TaskDetail) -> CoordinatorTaskOut | ParticipantTaskOut:
     """Build the caller's view: only the coordinator sees the join code and `is_participant`."""
     fields = {field: getattr(detail.task, field) for field in TASK_FIELDS}
     fields["matrix"] = detail.matrix
@@ -54,40 +55,40 @@ def task_out(detail: services.TaskDetail) -> CoordinatorTaskOut | ParticipantTas
 
 @tasks_router.post("", response={201: CoordinatorTaskOut})
 def create_task(request: HttpRequest, payload: TaskCreateIn):
-    detail = services.create_task(request.auth, payload.name, payload.group_method)
+    detail = drafts.create_task(request.auth, payload.name, payload.group_method)
     return Status(201, task_out(detail))
 
 
 @tasks_router.get("", response=list[TaskSummaryOut])
 def list_tasks(request: HttpRequest):
-    return services.list_tasks(request.auth)
+    return drafts.list_tasks(request.auth)
 
 
 @tasks_router.post("/join", response=CoordinatorTaskOut | ParticipantTaskOut)
 def join_task(request: HttpRequest, payload: JoinIn):
-    return task_out(services.join_task(request.auth, payload.code))
+    return task_out(drafts.join_task(request.auth, payload.code))
 
 
 @tasks_router.get("/{int:task_id}", response=CoordinatorTaskOut | ParticipantTaskOut)
 def get_task(request: HttpRequest, task_id: int):
-    return task_out(services.get_task(request.auth, task_id))
+    return task_out(drafts.get_task(request.auth, task_id))
 
 
 @tasks_router.patch("/{int:task_id}", response=CoordinatorTaskOut)
 def update_task(request: HttpRequest, task_id: int, payload: TaskUpdateIn):
     changes = payload.model_dump(exclude_unset=True)
-    return task_out(services.update_task(request.auth, task_id, changes))
+    return task_out(drafts.update_task(request.auth, task_id, changes))
 
 
 @tasks_router.delete("/{int:task_id}", response={204: None})
 def delete_task(request: HttpRequest, task_id: int):
-    services.delete_task(request.auth, task_id)
+    drafts.delete_task(request.auth, task_id)
     return Status(204, None)
 
 
 @tasks_router.put("/{int:task_id}/matrix", response=MatrixOut)
 def replace_matrix(request: HttpRequest, task_id: int, payload: MatrixIn):
-    return services.replace_matrix(
+    return drafts.replace_matrix(
         request.auth,
         task_id,
         alternatives=[alternative.name for alternative in payload.alternatives],
@@ -98,36 +99,36 @@ def replace_matrix(request: HttpRequest, task_id: int, payload: MatrixIn):
 
 @tasks_router.get("/{int:task_id}/participants", response=list[ParticipantOut])
 def list_participants(request: HttpRequest, task_id: int):
-    return services.list_participants(request.auth, task_id)
+    return drafts.list_participants(request.auth, task_id)
 
 
 @tasks_router.delete("/{int:task_id}/participants/{int:participant_id}", response={204: None})
 def remove_participant(request: HttpRequest, task_id: int, participant_id: int):
-    services.remove_participant(request.auth, task_id, participant_id)
+    drafts.remove_participant(request.auth, task_id, participant_id)
     return Status(204, None)
 
 
 @tasks_router.post("/{int:task_id}/join-code", response=JoinCodeOut)
 def replace_join_code(request: HttpRequest, task_id: int):
-    return {"join_code": services.replace_join_code(request.auth, task_id)}
+    return {"join_code": drafts.replace_join_code(request.auth, task_id)}
 
 
 @tasks_router.post("/{int:task_id}/start", response=CoordinatorTaskOut)
 def start_task(request: HttpRequest, task_id: int):
-    return task_out(services.start_task(request.auth, task_id))
+    return task_out(iterations.start_task(request.auth, task_id))
 
 
 @tasks_router.post("/{int:task_id}/cancel", response=CoordinatorTaskOut)
 def cancel_task(request: HttpRequest, task_id: int):
-    return task_out(services.cancel_task(request.auth, task_id))
+    return task_out(iterations.cancel_task(request.auth, task_id))
 
 
 @tasks_router.post("/{int:task_id}/preview", response=PreviewOut)
 def preview(request: HttpRequest, task_id: int, payload: WeightsIn):
-    return services.preview(request.auth, task_id, payload.model_dump(exclude_unset=True))
+    return iterations.preview(request.auth, task_id, payload.model_dump(exclude_unset=True))
 
 
 @tasks_router.post("/{int:task_id}/submission", response={201: SubmissionOut})
 def submit(request: HttpRequest, task_id: int, payload: WeightsIn):
-    submission = services.submit(request.auth, task_id, payload.model_dump(exclude_unset=True))
+    submission = iterations.submit(request.auth, task_id, payload.model_dump(exclude_unset=True))
     return Status(201, submission_out(submission))

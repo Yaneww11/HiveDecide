@@ -13,7 +13,7 @@ items to the user and record the approved ones in `docs/thesis/notes.md`.
 ## Architecture rules
 
 - `core` is pure functions and imports nothing from Django or the database.
-- In `decisions`, dependencies go one way: `api.py`/`schemas.py` → `services.py`
+- In `decisions`, dependencies go one way: `api.py`/`schemas.py` → `services/`
   → `models.py` and `core`. Business rules and role checks live in services.
 
 ## Language

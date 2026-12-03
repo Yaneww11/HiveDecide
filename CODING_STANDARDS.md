@@ -6,7 +6,7 @@ Read during code review. Anything ruff or mypy enforces is not repeated here.
 
 - `core` imports nothing from Django, the ORM or the other apps.
 - `api.py` and `schemas.py` contain no business rules; they call services.
-- Role and state checks live in `services.py`.
+- Role and state checks live in `services/`.
 - Services use the ORM directly; there is no repository layer.
 
 ## Core
