@@ -3,46 +3,22 @@
 `GET /tasks/{id}/iterations` is plan step 7, so snapshots are read from the model.
 """
 
-from collections.abc import Sequence
 from typing import Any
 
 import pytest
 
 from hive_decide.apps.decisions.models import Alternative, Iteration, IterationState
 from hive_decide.apps.decisions.tests.helpers import (
-    THESIS_MATRIX,
+    ALL_TIED,
+    EQUAL,
     THESIS_WEIGHTS,
+    bimbee1_task_with_experts,
     client_for,
     direct,
-    make_user,
     post_weights,
-    started_task,
+    submit_round,
     task_url,
 )
-
-
-def bimbee1_task(
-    coordinator: Any, member: Any, matrix: dict[str, Any] = THESIS_MATRIX, **changes: Any
-) -> dict[str, Any]:
-    """A BIMBee1 task with E1 = member, E2, E3 two more users; the coordinator only runs it."""
-    second, third = make_user("second@x.bg"), make_user("third@x.bg")
-    task = started_task(
-        coordinator,
-        member,
-        matrix,
-        others=(second, third),
-        changes={"group_method": "bimbee1", **changes},
-    )
-    task["experts"] = [member, second, third]
-    return task
-
-
-def submit_round(
-    task: dict[str, Any], weights: Sequence[tuple[float, ...]] = THESIS_WEIGHTS
-) -> None:
-    for expert, expert_weights in zip(task["experts"], weights, strict=True):
-        response = post_weights(expert, task["id"], "submission", direct(task, expert_weights))
-        assert response.status_code == 201
 
 
 def snapshot(task: dict[str, Any], number: int) -> dict[str, Any]:
@@ -59,7 +35,7 @@ def eliminated_any(task: dict[str, Any]) -> bool:
 
 @pytest.mark.django_db
 def test_table_2_11_runs_to_finished_eliminating_a1_a2_a3_in_turn(coordinator, member) -> None:
-    task = bimbee1_task(coordinator, member)
+    task = bimbee1_task_with_experts(coordinator, member)
     a1, a2, a3, a4 = task["alternatives"]
 
     # Table 2.11 (t = 1, q = 1): the weights of Table 2.3 stay the same in every iteration.
@@ -97,7 +73,7 @@ def test_table_2_11_runs_to_finished_eliminating_a1_a2_a3_in_turn(coordinator, m
 def test_after_an_elimination_rankings_cover_only_the_active_alternatives(
     coordinator, member, action: str
 ) -> None:
-    task = bimbee1_task(coordinator, member)
+    task = bimbee1_task_with_experts(coordinator, member)
     _, a2, a3, a4 = task["alternatives"]
     submit_round(task)
 
@@ -108,19 +84,9 @@ def test_after_an_elimination_rankings_cover_only_the_active_alternatives(
     assert response.json()["ranking"] == [[a4], [a3], [a2]]
 
 
-# Three equal alternatives: every Borda total is 3 * (3 - 2) = 3.0, so with t = 1 eliminating
-# at the boundary would leave none and nothing is eliminated (core `eliminate`).
-ALL_TIED = {
-    "alternatives": [{"name": "Atlas"}, {"name": "Borea"}, {"name": "Cirrus"}],
-    "criteria": [{"name": "Speed", "direction": "max"}],
-    "scores": [[5.0], [5.0], [5.0]],
-}
-EQUAL = [(1.0,), (1.0,), (1.0,)]
-
-
 @pytest.mark.django_db
 def test_an_iteration_that_eliminates_nothing_opens_the_next_one(coordinator, member) -> None:
-    task = bimbee1_task(coordinator, member, ALL_TIED, max_iterations=2)
+    task = bimbee1_task_with_experts(coordinator, member, ALL_TIED, max_iterations=2)
 
     submit_round(task, EQUAL)
 
@@ -135,7 +101,7 @@ def test_an_iteration_that_eliminates_nothing_opens_the_next_one(coordinator, me
 
 @pytest.mark.django_db
 def test_the_task_finishes_at_h_equal_to_h_max_with_more_than_t_left(coordinator, member) -> None:
-    task = bimbee1_task(coordinator, member, ALL_TIED, max_iterations=2)
+    task = bimbee1_task_with_experts(coordinator, member, ALL_TIED, max_iterations=2)
 
     submit_round(task, EQUAL)
     submit_round(task, EQUAL)
@@ -150,7 +116,7 @@ def test_the_task_finishes_at_h_equal_to_h_max_with_more_than_t_left(coordinator
 
 @pytest.mark.django_db
 def test_under_copeland_the_boundary_is_stored_as_c_and_b(coordinator, member) -> None:
-    task = bimbee1_task(coordinator, member, aggregation="copeland")
+    task = bimbee1_task_with_experts(coordinator, member, aggregation="copeland")
     a1 = task["alternatives"][0]
 
     submit_round(task)

@@ -207,3 +207,15 @@ class LeaderChoiceIn(Schema):
     source: ChosenSource
     submission_id: int | None = None
     decision: LeaderDecision
+
+
+class ResultOut(Schema):
+    """The final result by alternative ids; names come from the task's matrix.
+
+    `source` is the GCBIM leader's choice of the last ranking, null under BIMBee1.
+    """
+
+    iteration: int
+    ranking: list[list[int]]
+    winners: list[int]
+    source: ChosenSource | None

@@ -1,5 +1,6 @@
 """HTTP helpers and expected error bodies shared by the `decisions` API tests."""
 
+from collections.abc import Sequence
 from typing import Any
 
 from django.contrib.auth import get_user_model
@@ -173,3 +174,67 @@ def direct(task: dict[str, Any], weights: tuple[float, ...]) -> dict[str, Any]:
             for criterion, weight in zip(task["criteria"], weights, strict=True)
         },
     }
+
+
+GROUP_CONTINUE = {"source": "group", "submission_id": None, "decision": "continue"}
+GROUP_FINISH = {"source": "group", "submission_id": None, "decision": "finish"}
+
+# Three equal alternatives: every Borda total is 3 * (3 - 2) = 3.0, so with t = 1 eliminating
+# at the boundary would leave none and nothing is eliminated (core `eliminate`).
+ALL_TIED = {
+    "alternatives": [{"name": "Atlas"}, {"name": "Borea"}, {"name": "Cirrus"}],
+    "criteria": [{"name": "Speed", "direction": "max"}],
+    "scores": [[5.0], [5.0], [5.0]],
+}
+EQUAL = [(1.0,), (1.0,), (1.0,)]
+
+
+def bimbee1_task_with_experts(
+    coordinator: Any, member: Any, matrix: dict[str, Any] = THESIS_MATRIX, **changes: Any
+) -> dict[str, Any]:
+    """A BIMBee1 task with E1 = member, E2, E3 two more users; the coordinator only runs it."""
+    second, third = make_user("second@x.bg"), make_user("third@x.bg")
+    task = started_task(
+        coordinator,
+        member,
+        matrix,
+        others=(second, third),
+        changes={"group_method": "bimbee1", **changes},
+    )
+    task["experts"] = [member, second, third]
+    return task
+
+
+def submit_round(
+    task: dict[str, Any], weights: Sequence[tuple[float, ...]] = THESIS_WEIGHTS
+) -> None:
+    for expert, expert_weights in zip(task["experts"], weights, strict=True):
+        response = post_weights(expert, task["id"], "submission", direct(task, expert_weights))
+        assert response.status_code == 201
+
+
+def post_leader_choice(user: Any, task_id: int, number: int, body: dict[str, Any]):
+    return client_for(user).post(
+        f"{task_url(task_id)}/iterations/{number}/leader-choice",
+        body,
+        content_type="application/json",
+    )
+
+
+def submit_weights(task: dict[str, Any], *entries: tuple[Any, tuple[float, ...]]) -> list[int]:
+    """Submit direct `(user, weights)` for each entry; returns the submission ids in order."""
+    ids = []
+    for user, weights in entries:
+        response = post_weights(user, task["id"], "submission", direct(task, weights))
+        assert response.status_code == 201
+        ids.append(response.json()["id"])
+    return ids
+
+
+def close_by_submitting(task: dict[str, Any], *users: Any) -> list[int]:
+    """Submit equal weights for every ЛВР in `users`, closing the current iteration.
+
+    Returns the submission ids in the order of `users`.
+    """
+    weights = (1.0,) * len(task["criteria"])
+    return submit_weights(task, *((user, weights) for user in users))

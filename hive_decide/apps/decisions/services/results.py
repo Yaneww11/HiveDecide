@@ -1,7 +1,10 @@
-"""Result services: the GCBIM leader's choice after each closed iteration.
+"""Result services: the GCBIM leader's choice after each closed iteration, and the final result.
 
 Services raise `hive_decide.errors` classes and never know about HTTP.
 """
+
+from dataclasses import dataclass
+from typing import Any
 
 from django.contrib.auth.base_user import AbstractBaseUser
 from django.db import transaction
@@ -20,6 +23,7 @@ from hive_decide.apps.decisions.services._access import (
     TASK_NOT_ACTIVE,
     VALIDATION_ERROR,
     coordinator_task,
+    member_task,
 )
 from hive_decide.apps.decisions.services.iterations import open_next_or_finish
 from hive_decide.apps.decisions.services.task_detail import TaskDetail, detail_for
@@ -32,6 +36,20 @@ MAX_ITERATIONS_REACHED = "This is the last allowed iteration; the only choice is
 SUBMISSION_REQUIRED = "Required when the source is a submission."
 SUBMISSION_NOT_ALLOWED = "Only when the source is a submission."
 SUBMISSION_NOT_IN_ITERATION = "Not a submission of this iteration."
+TASK_NOT_FINISHED = "The task has not finished, so it has no final result."
+
+
+@dataclass(frozen=True)
+class FinalResult:
+    """The ranking that ends a task, by alternative id groups; `winners` is its first group."""
+
+    iteration: int
+    ranking: list[list[int]]
+    source: ChosenSource | None
+
+    @property
+    def winners(self) -> list[int]:
+        return self.ranking[0]
 
 
 def _chosen_submission(
@@ -96,3 +114,43 @@ def choose(
         open_next_or_finish(task, iteration, finish=decision == LeaderDecision.FINISH)
 
     return detail_for(task, user)
+
+
+def final_result(user: AbstractBaseUser, task_id: int) -> FinalResult:
+    """The final result of a finished task, derived from its last iteration on every read.
+
+    Nothing is stored: the last iteration is resolved and its snapshot and choice never
+    change afterwards (plan §6, ADR-0001).
+    """
+    task = member_task(user, task_id)
+    if task.state != TaskState.FINISHED:
+        raise errors.Conflict("task_not_finished", TASK_NOT_FINISHED)
+    iteration = (
+        Iteration.objects.filter(task=task)
+        .select_related("chosen_submission")
+        .order_by("-number")
+        .first()
+    )
+    # A finished task has at least the iteration that finished it, resolved with a snapshot.
+    assert iteration is not None
+    assert iteration.snapshot is not None
+    source = ChosenSource(iteration.chosen_source) if iteration.chosen_source else None
+    if iteration.chosen_submission is not None:
+        ranking = iteration.chosen_submission.results["ranking"]
+    else:
+        ranking = _without_eliminated(iteration.snapshot)
+    return FinalResult(iteration=iteration.number, ranking=ranking, source=source)
+
+
+def _without_eliminated(snapshot: dict[str, Any]) -> list[list[int]]:
+    """The snapshot's group ranking without what its BIMBee1 elimination dropped.
+
+    Under GCBIM `elimination` is null and the group ranking is returned whole.
+    """
+    elimination = snapshot["elimination"]
+    eliminated = set(elimination["eliminated"]) if elimination else set()
+    groups = (
+        [alternative for alternative in group if alternative not in eliminated]
+        for group in snapshot["group_ranking"]
+    )
+    return [group for group in groups if group]

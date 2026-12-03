@@ -12,6 +12,7 @@ from hive_decide.apps.decisions.schemas import (
     ParticipantOut,
     ParticipantTaskOut,
     PreviewOut,
+    ResultOut,
     SubmissionOut,
     TaskCreateIn,
     TaskSummaryOut,
@@ -148,3 +149,8 @@ def leader_choice(request: HttpRequest, task_id: int, number: int, payload: Lead
         payload.decision,
     )
     return task_out(detail)
+
+
+@tasks_router.get("/{int:task_id}/result", response=ResultOut)
+def final_result(request: HttpRequest, task_id: int):
+    return results.final_result(request.auth, task_id)
