@@ -168,7 +168,7 @@ Django admin е включен само като инструмент за ра�
 | Участници | `GET /tasks/{id}/participants`, `DELETE /tasks/{id}/participants/{pid}` | списък, премахване |
 | Участници | `POST /tasks/{id}/join-code` | нов код |
 | Жизнен цикъл | `POST /tasks/{id}/start`, `POST /tasks/{id}/cancel` | старт, прекратяване |
-| Итерации | `GET /tasks/{id}/iterations`, `GET /tasks/{id}/iterations/{n}` | история и изглед според ролята |
+| Итерации | `GET /tasks/{id}/iterations`, `GET /tasks/{id}/iterations/{n}` | история (кратко описание на всяка итерация) и една итерация в изгледа според ролята на потребителя |
 | Итерации | `POST /tasks/{id}/preview` | подредба по зададени тегла, без запис |
 | Итерации | `POST /tasks/{id}/submission` | окончателно изпращане за текущата итерация |
 | GCBIM | `POST /tasks/{id}/iterations/{n}/leader-choice` | подредба на итерацията (груповата или едно изпращане, посочено с идентификатора му) и „продължи“ или „край“ в една заявка; при h = H се приема само „край“ |
