@@ -20,6 +20,7 @@ from hive_decide.apps.decisions.models import (
     TaskState,
 )
 from hive_decide.apps.decisions.services._access import (
+    ITERATION_NOT_FOUND,
     TASK_NOT_ACTIVE,
     VALIDATION_ERROR,
     coordinator_task,
@@ -29,7 +30,6 @@ from hive_decide.apps.decisions.services.iterations import open_next_or_finish
 from hive_decide.apps.decisions.services.task_detail import TaskDetail, detail_for
 
 NOT_GCBIM = "Only a GCBIM task has a leader choice."
-ITERATION_NOT_FOUND = "No such iteration in this task."
 ITERATION_NOT_CURRENT = "Only the current iteration can be chosen for."
 ITERATION_NOT_CLOSED = "The iteration is not waiting for the leader's choice."
 MAX_ITERATIONS_REACHED = "This is the last allowed iteration; the only choice is to finish."

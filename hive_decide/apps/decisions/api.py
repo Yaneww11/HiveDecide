@@ -10,6 +10,7 @@ from hive_decide.apps.decisions.schemas import (
     LeaderChoiceIn,
     MatrixIn,
     MatrixOut,
+    ParticipantIterationOut,
     ParticipantOut,
     ParticipantTaskOut,
     PreviewOut,
@@ -140,6 +141,16 @@ def submit(request: HttpRequest, task_id: int, payload: WeightsIn):
 @tasks_router.get("/{int:task_id}/iterations", response=list[IterationSummaryOut])
 def list_iterations(request: HttpRequest, task_id: int):
     return iterations.history(request.auth, task_id)
+
+
+# The schema of each view; the service picks the view from the caller's role.
+ITERATION_SCHEMAS = {iterations.IterationRole.PARTICIPANT: ParticipantIterationOut}
+
+
+@tasks_router.get("/{int:task_id}/iterations/{int:number}", response=ParticipantIterationOut)
+def get_iteration(request: HttpRequest, task_id: int, number: int):
+    view = iterations.iteration_view(request.auth, task_id, number)
+    return ITERATION_SCHEMAS[view.role](**view.body)
 
 
 @tasks_router.post(

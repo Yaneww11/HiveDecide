@@ -5,6 +5,7 @@ Services raise `hive_decide.errors` classes and never know about HTTP.
 """
 
 import math
+from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
 
@@ -16,6 +17,7 @@ from django.utils import timezone
 from hive_decide import errors
 from hive_decide.apps.decisions.models import (
     Aggregation,
+    AgreementCoefficient,
     Alternative,
     Criterion,
     Direction,
@@ -29,6 +31,7 @@ from hive_decide.apps.decisions.models import (
     TaskState,
 )
 from hive_decide.apps.decisions.services._access import (
+    ITERATION_NOT_FOUND,
     TASK_NOT_ACTIVE,
     VALIDATION_ERROR,
     coordinator_task,
@@ -529,3 +532,145 @@ def history(user: AbstractBaseUser, task_id: int) -> list[dict[str, Any]]:
     """
     task = member_task(user, task_id)
     return list(iterations_with_counts(task, user).order_by("number").values(*SUMMARY_FIELDS))
+
+
+class IterationRole(models.TextChoices):
+    """Which view of one iteration the caller gets; each view has its own response schema."""
+
+    PARTICIPANT = "participant"
+    LEADER = "leader"
+    # A code name for the BIMBee1 coordinator who is not an ЛВР, not a glossary term.
+    OBSERVER = "observer"
+
+
+# The snapshot key of each agreement coefficient; only the task's selected one is shown.
+COEFFICIENT_KEYS = {AgreementCoefficient.SPEARMAN: "rho", AgreementCoefficient.KENDALL: "tau"}
+
+
+def coefficient_key(task: Task) -> str:
+    """The snapshot key of the task's selected agreement coefficient."""
+    return COEFFICIENT_KEYS[AgreementCoefficient(task.agreement_coefficient)]
+
+
+@dataclass(frozen=True)
+class IterationView:
+    """One iteration as its caller sees it; the API picks the schema from `role`."""
+
+    role: IterationRole
+    body: dict[str, Any]
+
+
+def iteration_view(user: AbstractBaseUser, task_id: int, number: int) -> IterationView:
+    """Iteration `number` of a task in the view of the caller's role.
+
+    Checks 404 `task_not_found`, then 404 `iteration_not_found`. Reads only: every number
+    comes from the submissions and the snapshot, nothing is recomputed.
+    """
+    task = member_task(user, task_id)
+    iteration = (
+        iterations_with_counts(task, user)
+        .annotate(
+            is_participant=Exists(Participant.objects.filter(task=OuterRef("task"), user=user))
+        )
+        .select_related("chosen_submission")
+        .filter(number=number)
+        .first()
+    )
+    if iteration is None:
+        raise errors.NotFound("iteration_not_found", ITERATION_NOT_FOUND)
+    role = _iteration_role(task, user, is_participant=iteration.is_participant)
+    return VIEW_BUILDERS[role](task, user, iteration)
+
+
+def _iteration_role(task: Task, user: AbstractBaseUser, *, is_participant: bool) -> IterationRole:
+    """The GCBIM coordinator leads; a BIMBee1 coordinator who did not join observes."""
+    if task.coordinator_id == user.pk:
+        if task.group_method == GroupMethod.GCBIM:
+            return IterationRole.LEADER
+        if not is_participant:
+            return IterationRole.OBSERVER
+    return IterationRole.PARTICIPANT
+
+
+def _common_fields(task: Task, iteration: Iteration) -> dict[str, Any]:
+    """The fields of every view, read from the snapshot once the iteration has closed."""
+    snapshot = iteration.snapshot
+    fields = {
+        "number": iteration.number,
+        "state": iteration.state,
+        "closed_at": iteration.closed_at,
+        "submitted_count": iteration.submitted_count,
+        "participant_count": iteration.participant_count,
+        "chosen": _chosen(iteration),
+    }
+    if snapshot is None:
+        # Only the last iteration can be open, and alternatives are eliminated only when an
+        # iteration resolves, so the alternatives active now are those active in it.
+        return fields | {
+            "active_alternatives": _active_alternative_ids(task),
+            "group": None,
+            "elimination": None,
+        }
+    return fields | {
+        "active_alternatives": snapshot["active_alternatives"],
+        "group": {
+            "results": snapshot["group_results"],
+            "ranking": snapshot["group_ranking"],
+            "average_coefficient": snapshot["average"][coefficient_key(task)],
+        },
+        "elimination": snapshot["elimination"],
+    }
+
+
+def _chosen(iteration: Iteration) -> dict[str, Any] | None:
+    """The GCBIM leader's choice with the iteration's ranking, null before it and under BIMBee1.
+
+    The ranking is the chosen submission's, or the snapshot's group ranking.
+    """
+    if iteration.chosen_source is None:
+        return None
+    if iteration.chosen_submission is not None:
+        ranking = iteration.chosen_submission.results["ranking"]
+    else:
+        # A choice is made only on a closed iteration, which has its snapshot.
+        assert iteration.snapshot is not None
+        ranking = iteration.snapshot["group_ranking"]
+    return {
+        "source": iteration.chosen_source,
+        "ranking": ranking,
+        "decision": iteration.leader_decision,
+    }
+
+
+def _participant_view(task: Task, user: AbstractBaseUser, iteration: Iteration) -> IterationView:
+    """The common fields and the caller's own submission and agreement, nobody else's."""
+    own = Submission.objects.filter(iteration=iteration, participant__user=user).first()
+    body = _common_fields(task, iteration)
+    body["own_submission"] = None if own is None else _own_submission(own)
+    body["own_agreement"] = None
+    if own is not None and iteration.snapshot is not None:
+        measures = iteration.snapshot["agreement"][str(own.participant_id)]
+        body["own_agreement"] = {
+            "coefficient": measures[coefficient_key(task)],
+            "distance": measures["distance"],
+        }
+    return IterationView(role=IterationRole.PARTICIPANT, body=body)
+
+
+def _own_submission(submission: Submission) -> dict[str, Any]:
+    """The step-5 submission shape: the stored results next to the submission's own fields."""
+    return {
+        "id": submission.pk,
+        "entered_weights": submission.entered_weights,
+        "submitted_at": submission.submitted_at,
+        **submission.results,
+    }
+
+
+# One builder per view. Until their views land, the leader and the observer get the
+# participant view: iteration-views/03 (leader) and iteration-views/04 (observer).
+VIEW_BUILDERS: dict[IterationRole, Callable[[Task, AbstractBaseUser, Iteration], IterationView]] = {
+    IterationRole.PARTICIPANT: _participant_view,
+    IterationRole.LEADER: _participant_view,
+    IterationRole.OBSERVER: _participant_view,
+}

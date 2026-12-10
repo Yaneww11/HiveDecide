@@ -196,17 +196,89 @@ class PreviewOut(Schema):
     ranking: list[list[int]]
 
 
-class SubmissionOut(Schema):
+class OwnSubmissionOut(Schema):
     """An ЛВР's own submission: the weights as entered and what was computed from them."""
 
     id: int
-    iteration: int
     entered_weights: dict[str, Any]
     weights: dict[str, float]
     cr: float | None
     individual_results: dict[str, float]
     ranking: list[list[int]]
     submitted_at: datetime
+
+
+class SubmissionOut(OwnSubmissionOut):
+    """A new submission, with the number of the iteration it went to."""
+
+    iteration: int
+
+
+class GroupResultOut(Schema):
+    """One alternative's group result: the Borda total, and the Copeland score or null."""
+
+    borda: float
+    copeland: int | None
+
+
+class GroupOut(Schema):
+    """The group outcome of a closed iteration; `average_coefficient` is the task's selected
+    agreement coefficient averaged over the ЛВР."""
+
+    results: dict[str, GroupResultOut]
+    ranking: list[list[int]]
+    average_coefficient: float
+
+
+class CopelandBoundaryOut(Schema):
+    c: int
+    b: float
+
+
+class EliminationOut(Schema):
+    """BIMBee1: the boundary b_q (a Borda total, or `{c, b}` under Copeland) and what went."""
+
+    boundary: float | CopelandBoundaryOut
+    eliminated: list[int]
+
+
+class ChosenOut(Schema):
+    """The GCBIM leader's choice: the iteration's ranking and what happens next.
+
+    No submission id and no owner: an ЛВР does not learn whose ranking was chosen.
+    """
+
+    source: ChosenSource
+    ranking: list[list[int]]
+    decision: LeaderDecision
+
+
+class AgreementOut(Schema):
+    """One ЛВР's agreement with the group ranking: the selected coefficient and the distance."""
+
+    coefficient: float
+    distance: float
+
+
+class IterationOut(Schema):
+    """The fields every role sees; `group` is null while the iteration is open."""
+
+    number: int
+    state: IterationState
+    closed_at: datetime | None
+    active_alternatives: list[int]
+    submitted_count: int
+    participant_count: int
+    group: GroupOut | None
+    elimination: EliminationOut | None
+    chosen: ChosenOut | None
+
+
+class ParticipantIterationOut(IterationOut):
+    """An ЛВР's view: the common fields and their own submission and agreement only."""
+
+    own_submission: OwnSubmissionOut | None
+    own_agreement: AgreementOut | None
 
 
 class LeaderChoiceIn(Schema):

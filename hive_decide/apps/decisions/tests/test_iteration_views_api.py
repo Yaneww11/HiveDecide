@@ -1,4 +1,4 @@
-"""`GET /tasks/{id}/iterations`, through the HTTP client."""
+"""`GET /tasks/{id}/iterations` and `GET /tasks/{id}/iterations/{n}`, through the HTTP client."""
 
 from datetime import datetime
 from typing import Any
@@ -7,15 +7,22 @@ import pytest
 
 from hive_decide.apps.decisions.tests.helpers import (
     ALL_TIED,
+    GROUP_FINISH,
     TASK_NOT_FOUND,
+    THESIS_MATRIX,
+    THESIS_WEIGHTS,
     bimbee1_task_with_experts,
     client_for,
     close_by_submitting,
     create_task,
+    direct,
     join,
     make_user,
+    post_leader_choice,
+    post_weights,
     started_task,
     submit_round,
+    submit_weights,
     task_url,
 )
 
@@ -170,3 +177,373 @@ def test_the_history_runs_a_fixed_number_of_queries(
 
     assert response.status_code == 200
     assert len(response.json()) == rounds + 1
+
+
+# One iteration: `GET /tasks/{id}/iterations/{n}`
+
+
+def get_iteration(user: Any, task_id: int, number: int):
+    return client_for(user).get(f"{task_url(task_id)}/iterations/{number}")
+
+
+def gcbim_thesis_task(coordinator: Any, member: Any, **changes: Any) -> dict[str, Any]:
+    """The thesis example under GCBIM: E1 = coordinator (the leader), E2 = member, E3."""
+    third = make_user("third@x.bg")
+    task = started_task(
+        coordinator, member, THESIS_MATRIX, others=(third,), changes=changes or None
+    )
+    task["experts"] = [coordinator, member, third]
+    return task
+
+
+def submit_as(task: dict[str, Any], expert: int) -> dict[str, Any]:
+    """Submit E<expert + 1>'s Table 2.3 weights; the step-5 submission body as returned."""
+    user = task["experts"][expert]
+    response = post_weights(user, task["id"], "submission", direct(task, THESIS_WEIGHTS[expert]))
+    assert response.status_code == 201
+    return response.json()
+
+
+def own(submission: dict[str, Any]) -> dict[str, Any]:
+    """The submission body as `own_submission` shows it: the iteration number is the view's."""
+    return {key: value for key, value in submission.items() if key != "iteration"}
+
+
+@pytest.mark.django_db
+def test_a_participant_sees_their_own_submission_in_an_open_gcbim_iteration(
+    coordinator, member
+) -> None:
+    task = gcbim_thesis_task(coordinator, member)
+    a1, a2, a3, a4 = task["alternatives"]
+    submission = submit_as(task, 1)
+
+    response = get_iteration(member, task["id"], 1)
+
+    assert response.status_code == 200
+    assert response.json() == {
+        "number": 1,
+        "state": "open",
+        "closed_at": None,
+        "active_alternatives": [a1, a2, a3, a4],
+        "submitted_count": 1,
+        "participant_count": 3,
+        "group": None,
+        "elimination": None,
+        "chosen": None,
+        "own_submission": own(submission),
+        "own_agreement": None,
+    }
+
+
+def closed_view(response: Any) -> dict[str, Any]:
+    """The 200 body without `closed_at`, checked to be set: the iteration has closed."""
+    assert response.status_code == 200
+    body = dict(response.json())
+    assert datetime.fromisoformat(body.pop("closed_at"))
+    return body
+
+
+# Tables 2.6, 2.7 and 2.9 (Borda): E1 = E3 = (a4, a3, a2, a1), E2 = (a3, a2, a1, a4).
+def thesis_borda_group(task: dict[str, Any], average_coefficient: Any) -> dict[str, Any]:
+    a1, a2, a3, a4 = task["alternatives"]
+    return {
+        "results": {
+            str(a1): {"borda": 1.0, "copeland": None},
+            str(a2): {"borda": 4.0, "copeland": None},
+            str(a3): {"borda": 7.0, "copeland": None},
+            str(a4): {"borda": 6.0, "copeland": None},
+        },
+        "ranking": [[a3], [a4], [a2], [a1]],
+        "average_coefficient": average_coefficient,
+    }
+
+
+@pytest.mark.django_db
+def test_a_participant_sees_the_group_and_their_spearman_agreement_once_closed(
+    coordinator, member
+) -> None:
+    task = gcbim_thesis_task(coordinator, member)
+    submit_as(task, 0)
+    submission = submit_as(task, 1)
+    submit_as(task, 2)
+
+    body = closed_view(get_iteration(member, task["id"], 1))
+
+    assert body == {
+        "number": 1,
+        "state": "closed",
+        "active_alternatives": task["alternatives"],
+        "submitted_count": 3,
+        "participant_count": 3,
+        "group": thesis_borda_group(task, pytest.approx(2 / 3)),
+        "elimination": None,
+        "chosen": None,
+        "own_submission": own(submission),
+        # E2: rho = 0.4 and d = 2 against the group ranking.
+        "own_agreement": {"coefficient": pytest.approx(0.4), "distance": 2.0},
+    }
+
+
+@pytest.mark.django_db
+def test_under_kendall_only_tau_is_shown(coordinator, member) -> None:
+    task = gcbim_thesis_task(coordinator, member, agreement_coefficient="kendall")
+    submit_as(task, 0)
+    submission = submit_as(task, 1)
+    submit_as(task, 2)
+
+    body = closed_view(get_iteration(member, task["id"], 1))
+
+    assert body == {
+        "number": 1,
+        "state": "closed",
+        "active_alternatives": task["alternatives"],
+        "submitted_count": 3,
+        "participant_count": 3,
+        "group": thesis_borda_group(task, pytest.approx(5 / 9)),
+        "elimination": None,
+        "chosen": None,
+        "own_submission": own(submission),
+        "own_agreement": {"coefficient": pytest.approx(1 / 3), "distance": 2.0},
+    }
+
+
+@pytest.mark.django_db
+def test_a_participant_sees_the_chosen_ranking_but_not_whose_it_is(coordinator, member) -> None:
+    task = gcbim_thesis_task(coordinator, member)
+    a1, a2, a3, a4 = task["alternatives"]
+    submit_as(task, 0)
+    submission = submit_as(task, 1)
+    chosen = submit_as(task, 2)
+    choice = {"source": "submission", "submission_id": chosen["id"], "decision": "continue"}
+    assert post_leader_choice(coordinator, task["id"], 1, choice).status_code == 200
+
+    body = closed_view(get_iteration(member, task["id"], 1))
+
+    # E3's ranking (a4, a3, a2, a1), with no submission id and no owner.
+    assert body == {
+        "number": 1,
+        "state": "resolved",
+        "active_alternatives": task["alternatives"],
+        "submitted_count": 3,
+        "participant_count": 3,
+        "group": thesis_borda_group(task, pytest.approx(2 / 3)),
+        "elimination": None,
+        "chosen": {
+            "source": "submission",
+            "ranking": [[a4], [a3], [a2], [a1]],
+            "decision": "continue",
+        },
+        "own_submission": own(submission),
+        "own_agreement": {"coefficient": pytest.approx(0.4), "distance": 2.0},
+    }
+
+
+@pytest.mark.django_db
+def test_a_group_choice_shows_the_group_ranking(coordinator, member) -> None:
+    task = gcbim_thesis_task(coordinator, member)
+    a1, a2, a3, a4 = task["alternatives"]
+    for expert in range(3):
+        submit_as(task, expert)
+    assert post_leader_choice(coordinator, task["id"], 1, GROUP_FINISH).status_code == 200
+
+    body = closed_view(get_iteration(member, task["id"], 1))
+
+    assert body["chosen"] == {
+        "source": "group",
+        "ranking": [[a3], [a4], [a2], [a1]],
+        "decision": "finish",
+    }
+
+
+@pytest.mark.django_db
+def test_a_bimbee1_participant_sees_the_elimination(coordinator, member) -> None:
+    task = bimbee1_task_with_experts(coordinator, member)
+    a1, *_ = task["alternatives"]
+    submission = submit_as(task, 0)
+    submit_as(task, 1)
+    submit_as(task, 2)
+
+    body = closed_view(get_iteration(member, task["id"], 1))
+
+    # Table 2.11 (t = 1, q = 1): a1 has the lowest Borda total and goes; E1 has rho = 0.8.
+    assert body == {
+        "number": 1,
+        "state": "resolved",
+        "active_alternatives": task["alternatives"],
+        "submitted_count": 3,
+        "participant_count": 3,
+        "group": thesis_borda_group(task, pytest.approx(2 / 3)),
+        "elimination": {"boundary": 1.0, "eliminated": [a1]},
+        "chosen": None,
+        "own_submission": own(submission),
+        "own_agreement": {"coefficient": pytest.approx(0.8), "distance": 1.0},
+    }
+
+
+@pytest.mark.django_db
+def test_under_copeland_the_group_and_the_boundary_carry_the_copeland_scores(
+    coordinator, member
+) -> None:
+    task = bimbee1_task_with_experts(
+        coordinator, member, aggregation="copeland", agreement_coefficient="kendall"
+    )
+    a1, a2, a3, a4 = task["alternatives"]
+    submit_round(task)
+
+    body = closed_view(get_iteration(member, task["id"], 1))
+
+    # Section 2.7.3: C = (-3, -1, 1, 3), B = (1, 4, 7, 6); E1 agrees fully, average tau 2/3.
+    assert body["group"] == {
+        "results": {
+            str(a1): {"borda": 1.0, "copeland": -3},
+            str(a2): {"borda": 4.0, "copeland": -1},
+            str(a3): {"borda": 7.0, "copeland": 1},
+            str(a4): {"borda": 6.0, "copeland": 3},
+        },
+        "ranking": [[a4], [a3], [a2], [a1]],
+        "average_coefficient": pytest.approx(2 / 3),
+    }
+    assert body["elimination"] == {"boundary": {"c": -3, "b": 1.0}, "eliminated": [a1]}
+    assert body["own_agreement"] == {"coefficient": pytest.approx(1.0), "distance": 0.0}
+
+
+@pytest.mark.django_db
+def test_an_open_iteration_after_an_elimination_lists_the_remaining_alternatives(
+    coordinator, member
+) -> None:
+    task = bimbee1_task_with_experts(coordinator, member)
+    _, a2, a3, a4 = task["alternatives"]
+    submit_round(task)
+
+    response = get_iteration(member, task["id"], 2)
+
+    assert response.status_code == 200
+    assert response.json() == {
+        "number": 2,
+        "state": "open",
+        "closed_at": None,
+        "active_alternatives": [a2, a3, a4],
+        "submitted_count": 0,
+        "participant_count": 3,
+        "group": None,
+        "elimination": None,
+        "chosen": None,
+        "own_submission": None,
+        "own_agreement": None,
+    }
+
+
+@pytest.mark.django_db
+def test_an_earlier_iteration_keeps_the_alternatives_active_in_it(coordinator, member) -> None:
+    task = bimbee1_task_with_experts(coordinator, member)
+    submit_round(task)
+    submit_round(task)
+
+    body = closed_view(get_iteration(member, task["id"], 1))
+
+    assert body["active_alternatives"] == task["alternatives"]
+
+
+@pytest.mark.django_db
+def test_a_bimbee1_coordinator_who_joined_gets_the_participant_view(coordinator, member) -> None:
+    task = bimbee1_task_with_experts(coordinator, member)
+    join(task["id"], coordinator)
+
+    response = get_iteration(coordinator, task["id"], 1)
+
+    assert response.status_code == 200
+    assert response.json()["own_submission"] is None
+    assert response.json()["own_agreement"] is None
+    assert response.json()["participant_count"] == 4
+
+
+@pytest.mark.django_db
+def test_a_cancelled_task_keeps_its_open_iteration_readable(coordinator, member) -> None:
+    task = gcbim_thesis_task(coordinator, member)
+    submission = submit_as(task, 1)
+    assert client_for(coordinator).post(f"{task_url(task['id'])}/cancel").status_code == 200
+
+    response = get_iteration(member, task["id"], 1)
+
+    assert response.status_code == 200
+    assert response.json()["state"] == "open"
+    assert response.json()["submitted_count"] == 1
+    assert response.json()["own_submission"] == own(submission)
+
+
+ITERATION_NOT_FOUND = {
+    "code": "iteration_not_found",
+    "detail": "No such iteration in this task.",
+    "errors": {},
+}
+
+
+@pytest.mark.django_db
+def test_a_stranger_gets_task_not_found_for_an_iteration(coordinator, member, stranger) -> None:
+    task = started_task(coordinator, member)
+
+    response = get_iteration(stranger, task["id"], 1)
+
+    assert response.status_code == 404
+    assert response.json() == TASK_NOT_FOUND
+
+
+@pytest.mark.django_db
+def test_a_stranger_gets_task_not_found_before_iteration_not_found(
+    coordinator, member, stranger
+) -> None:
+    task = started_task(coordinator, member)
+
+    response = get_iteration(stranger, task["id"], 99)
+
+    assert response.status_code == 404
+    assert response.json() == TASK_NOT_FOUND
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("number", [0, 2])
+def test_a_number_outside_the_run_gives_iteration_not_found(coordinator, member, number) -> None:
+    task = started_task(coordinator, member)
+
+    response = get_iteration(member, task["id"], number)
+
+    assert response.status_code == 404
+    assert response.json() == ITERATION_NOT_FOUND
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("number", [0, 1])
+def test_a_draft_has_no_iteration_to_read(coordinator, member, number) -> None:
+    task_id = create_task(coordinator).json()["id"]
+    join(task_id, member)
+
+    response = get_iteration(member, task_id, number)
+
+    assert response.status_code == 404
+    assert response.json() == ITERATION_NOT_FOUND
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("experts", [2, 5])
+@pytest.mark.parametrize("state", ["open", "resolved"])
+def test_one_iteration_runs_a_fixed_number_of_queries(
+    coordinator, member, django_assert_num_queries, experts, state
+) -> None:
+    # The GCBIM coordinator is an ЛВР too.
+    others = tuple(make_user(f"expert{index}@x.bg") for index in range(experts - 2))
+    task = started_task(coordinator, member, others=others)
+    submissions = close_by_submitting(task, coordinator, member, *others)
+    choice = {"source": "submission", "submission_id": submissions[-1], "decision": "continue"}
+    assert post_leader_choice(coordinator, task["id"], 1, choice).status_code == 200
+    number = 2 if state == "open" else 1
+    if state == "open":
+        submit_weights(task, (member, (1.0, 1.0)))
+    client = client_for(member)
+
+    # User, task, iteration with its counts and choice, own submission; open: alternatives.
+    with django_assert_num_queries(5 if state == "open" else 4):
+        response = client.get(f"{task_url(task['id'])}/iterations/{number}")
+
+    assert response.status_code == 200
+    assert response.json()["state"] == state
+    assert response.json()["participant_count"] == experts
