@@ -4,6 +4,7 @@ from ninja import Router, Status
 from hive_decide.apps.decisions.models import Submission
 from hive_decide.apps.decisions.schemas import (
     CoordinatorTaskOut,
+    IterationSummaryOut,
     JoinCodeOut,
     JoinIn,
     LeaderChoiceIn,
@@ -134,6 +135,11 @@ def preview(request: HttpRequest, task_id: int, payload: WeightsIn):
 def submit(request: HttpRequest, task_id: int, payload: WeightsIn):
     submission = iterations.submit(request.auth, task_id, payload.model_dump(exclude_unset=True))
     return Status(201, submission_out(submission))
+
+
+@tasks_router.get("/{int:task_id}/iterations", response=list[IterationSummaryOut])
+def list_iterations(request: HttpRequest, task_id: int):
+    return iterations.history(request.auth, task_id)
 
 
 @tasks_router.post(

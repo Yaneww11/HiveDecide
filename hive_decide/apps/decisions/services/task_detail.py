@@ -63,7 +63,7 @@ def _read_matrix(task: Task) -> dict[str, list[Any]]:
     return matrix_view(alternatives, criteria, values)
 
 
-def _count_of(queryset: QuerySet[Any]) -> Subquery:
+def count_of(queryset: QuerySet[Any]) -> Subquery:
     """A subquery counting the rows of `queryset`, to annotate without a GROUP BY join."""
     return Subquery(
         queryset.order_by().annotate(count=Func(F("pk"), function="COUNT")).values("count")
@@ -78,8 +78,8 @@ def _current_iteration(task: Task, user: AbstractBaseUser) -> dict[str, Any] | N
     return (
         Iteration.objects.filter(task=task)
         .annotate(
-            submitted_count=_count_of(submissions),
-            participant_count=_count_of(Participant.objects.filter(task=OuterRef("task"))),
+            submitted_count=count_of(submissions),
+            participant_count=count_of(Participant.objects.filter(task=OuterRef("task"))),
             has_submitted=Exists(submissions.filter(participant__user=user)),
         )
         .order_by("-number")

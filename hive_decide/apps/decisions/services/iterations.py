@@ -1,5 +1,5 @@
 """Iteration services: start and cancel a task, preview and submit weights, and close an
-iteration, with BIMBee1 elimination.
+iteration, with BIMBee1 elimination; and the read views of the iterations.
 
 Services raise `hive_decide.errors` classes and never know about HTTP.
 """
@@ -10,6 +10,7 @@ from typing import Any
 
 from django.contrib.auth.base_user import AbstractBaseUser
 from django.db import models, transaction
+from django.db.models import Exists, OuterRef, QuerySet
 from django.utils import timezone
 
 from hive_decide import errors
@@ -34,7 +35,7 @@ from hive_decide.apps.decisions.services._access import (
     draft_task_of_coordinator,
     member_task,
 )
-from hive_decide.apps.decisions.services.task_detail import TaskDetail, detail_for
+from hive_decide.apps.decisions.services.task_detail import TaskDetail, count_of, detail_for
 from hive_decide.core.aggregation import (
     CopelandResult,
     borda,
@@ -492,3 +493,39 @@ def _eliminate(
     finish = len(active) - len(eliminated) == task.t or iteration.number == task.max_iterations
     open_next_or_finish(task, iteration, finish=finish)
     return {"boundary": _boundary_json(elimination.boundary), "eliminated": eliminated}
+
+
+# Read views
+
+
+SUMMARY_FIELDS = (
+    "number",
+    "state",
+    "submitted_count",
+    "participant_count",
+    "has_submitted",
+    "closed_at",
+)
+
+
+def iterations_with_counts(task: Task, user: AbstractBaseUser) -> QuerySet[Iteration]:
+    """The task's iterations annotated with their counts and the caller's `has_submitted`.
+
+    One query whatever the number of iterations and participants. `has_submitted` is false
+    for a caller without a `Participant`, who has no submissions.
+    """
+    submissions = Submission.objects.filter(iteration=OuterRef("pk"))
+    return Iteration.objects.filter(task=task).annotate(
+        submitted_count=count_of(submissions),
+        participant_count=count_of(Participant.objects.filter(task=OuterRef("task"))),
+        has_submitted=Exists(submissions.filter(participant__user=user)),
+    )
+
+
+def history(user: AbstractBaseUser, task_id: int) -> list[dict[str, Any]]:
+    """A summary of every iteration of a task in number order, the same for every role.
+
+    A draft has no iterations, so it gives an empty list; a cancelled task stays readable.
+    """
+    task = member_task(user, task_id)
+    return list(iterations_with_counts(task, user).order_by("number").values(*SUMMARY_FIELDS))

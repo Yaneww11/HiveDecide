@@ -105,6 +105,18 @@ class CurrentIterationOut(Schema):
     has_submitted: bool
 
 
+class IterationSummaryOut(Schema):
+    """One iteration in the history, the same for every role; `has_submitted` is about the
+    caller and `closed_at` is null while the iteration is open."""
+
+    number: int
+    state: IterationState
+    submitted_count: int
+    participant_count: int
+    has_submitted: bool
+    closed_at: datetime | None
+
+
 class ParticipantTaskOut(Schema):
     id: int
     name: str
