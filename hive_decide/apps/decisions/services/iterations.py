@@ -700,6 +700,12 @@ def _submissions(task: Task, iteration: Iteration) -> list[dict[str, Any]]:
     ]
 
 
+def _observer_view(task: Task, user: AbstractBaseUser, iteration: Iteration) -> IterationView:
+    """The common fields and who has submitted; the observer has no submission of their own."""
+    body = _common_fields(task, iteration) | {"submitted_by": _submitted_by(iteration)}
+    return IterationView(role=IterationRole.OBSERVER, body=body)
+
+
 def _own_submission(submission: Submission) -> dict[str, Any]:
     """The step-5 submission shape: the stored results next to the submission's own fields."""
     return {
@@ -710,10 +716,9 @@ def _own_submission(submission: Submission) -> dict[str, Any]:
     }
 
 
-# One builder per view. Until its view lands, the observer gets the participant view:
-# iteration-views/04 (observer).
+# One builder per view.
 VIEW_BUILDERS: dict[IterationRole, Callable[[Task, AbstractBaseUser, Iteration], IterationView]] = {
     IterationRole.PARTICIPANT: _participant_view,
     IterationRole.LEADER: _leader_view,
-    IterationRole.OBSERVER: _participant_view,
+    IterationRole.OBSERVER: _observer_view,
 }

@@ -11,6 +11,7 @@ from hive_decide.apps.decisions.schemas import (
     LeaderIterationOut,
     MatrixIn,
     MatrixOut,
+    ObserverIterationOut,
     ParticipantIterationOut,
     ParticipantOut,
     ParticipantTaskOut,
@@ -148,12 +149,13 @@ def list_iterations(request: HttpRequest, task_id: int):
 ITERATION_SCHEMAS = {
     iterations.IterationRole.PARTICIPANT: ParticipantIterationOut,
     iterations.IterationRole.LEADER: LeaderIterationOut,
+    iterations.IterationRole.OBSERVER: ObserverIterationOut,
 }
 
 
 @tasks_router.get(
     "/{int:task_id}/iterations/{int:number}",
-    response=LeaderIterationOut | ParticipantIterationOut,
+    response=LeaderIterationOut | ParticipantIterationOut | ObserverIterationOut,
 )
 def get_iteration(request: HttpRequest, task_id: int, number: int):
     view = iterations.iteration_view(request.auth, task_id, number)

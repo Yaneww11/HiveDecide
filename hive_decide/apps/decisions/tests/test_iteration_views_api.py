@@ -455,6 +455,64 @@ def test_a_bimbee1_coordinator_who_joined_gets_the_participant_view(coordinator,
     assert response.json()["own_submission"] is None
     assert response.json()["own_agreement"] is None
     assert response.json()["participant_count"] == 4
+    assert "submitted_by" not in response.json()
+
+
+def submitter(task: dict[str, Any], expert: int) -> dict[str, Any]:
+    """E<expert + 1> as `submitted_by` lists them: the participant id and the display name."""
+    user = task["experts"][expert]
+    participants = client_for(user).get(f"{task_url(task['id'])}/participants").json()
+    (participant,) = (item for item in participants if item["user_id"] == user.pk)
+    return {"participant_id": participant["id"], "name": user.display_name}
+
+
+@pytest.mark.django_db
+def test_a_bimbee1_coordinator_observes_who_has_submitted_to_an_open_iteration(
+    coordinator, member
+) -> None:
+    task = bimbee1_task_with_experts(coordinator, member)
+    a1, a2, a3, a4 = task["alternatives"]
+    submit_as(task, 1)
+    submit_as(task, 0)
+
+    response = get_iteration(coordinator, task["id"], 1)
+
+    assert response.status_code == 200
+    assert response.json() == {
+        "number": 1,
+        "state": "open",
+        "closed_at": None,
+        "active_alternatives": [a1, a2, a3, a4],
+        "submitted_count": 2,
+        "participant_count": 3,
+        "group": None,
+        "elimination": None,
+        "chosen": None,
+        # In participant id order (join order), not submission order.
+        "submitted_by": [submitter(task, 0), submitter(task, 1)],
+    }
+
+
+@pytest.mark.django_db
+def test_a_bimbee1_coordinator_observes_the_group_and_the_elimination(coordinator, member) -> None:
+    task = bimbee1_task_with_experts(coordinator, member)
+    a1, *_ = task["alternatives"]
+    submit_round(task)
+
+    body = closed_view(get_iteration(coordinator, task["id"], 1))
+
+    # Table 2.11 (t = 1, q = 1): a1 goes; no ЛВР's ranking, weights or distance.
+    assert body == {
+        "number": 1,
+        "state": "resolved",
+        "active_alternatives": task["alternatives"],
+        "submitted_count": 3,
+        "participant_count": 3,
+        "group": thesis_borda_group(task, pytest.approx(2 / 3)),
+        "elimination": {"boundary": 1.0, "eliminated": [a1]},
+        "chosen": None,
+        "submitted_by": [submitter(task, 0), submitter(task, 1), submitter(task, 2)],
+    }
 
 
 @pytest.mark.django_db
@@ -728,3 +786,29 @@ def test_the_leader_view_runs_a_fixed_number_of_queries(
     assert response.status_code == 200
     assert response.json()["state"] == state
     assert len(response.json()["submitted_by"]) == len(submitted)
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("experts", [3, 6])
+@pytest.mark.parametrize("state", ["open", "resolved"])
+def test_the_observer_view_runs_a_fixed_number_of_queries(
+    coordinator, member, django_assert_num_queries, experts, state
+) -> None:
+    others = tuple(make_user(f"expert{index}@x.bg") for index in range(experts - 1))
+    # All tied: BIMBee1 eliminates nothing and opens iteration 2.
+    task = started_task(
+        coordinator, member, ALL_TIED, others=others, changes={"group_method": "bimbee1"}
+    )
+    close_by_submitting(task, member, *others)
+    number = 2 if state == "open" else 1
+    if state == "open":
+        submit_weights(task, *((user, (1.0,)) for user in (member, *others[:-1])))
+    client = client_for(coordinator)
+
+    # User, task, iteration with its counts and choice, who submitted; open: alternatives.
+    with django_assert_num_queries(5 if state == "open" else 4):
+        response = client.get(f"{task_url(task['id'])}/iterations/{number}")
+
+    assert response.status_code == 200
+    assert response.json()["state"] == state
+    assert len(response.json()["submitted_by"]) == experts - (state == "open")

@@ -315,6 +315,13 @@ class LeaderIterationOut(ParticipantIterationOut):
     submissions: list[LeaderSubmissionOut] | None
 
 
+class ObserverIterationOut(IterationOut):
+    """A BIMBee1 coordinator's view who is not an ЛВР: the common fields and who has
+    submitted, never anyone's ranking, weights or agreement."""
+
+    submitted_by: list[SubmitterOut]
+
+
 class LeaderChoiceIn(Schema):
     """The GCBIM leader's ranking of a closed iteration and what happens next.
 
