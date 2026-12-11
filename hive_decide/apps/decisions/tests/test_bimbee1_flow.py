@@ -1,6 +1,7 @@
 """BIMBee1 runs from start to `finished` through the HTTP client, eliminating on closing.
 
-`GET /tasks/{id}/iterations` is plan step 7, so snapshots are read from the model.
+Snapshots are read from the model because these tests check what closing stores; the
+iteration views that read it back are tested in `test_iteration_views_api.py`.
 """
 
 from typing import Any

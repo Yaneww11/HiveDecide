@@ -649,12 +649,14 @@ def _participant_view(task: Task, user: AbstractBaseUser, iteration: Iteration) 
     body["own_submission"] = None if own is None else _own_submission(own)
     body["own_agreement"] = None
     if own is not None and iteration.snapshot is not None:
-        measures = iteration.snapshot["agreement"][str(own.participant_id)]
-        body["own_agreement"] = {
-            "coefficient": measures[coefficient_key(task)],
-            "distance": measures["distance"],
-        }
+        body["own_agreement"] = _agreement(task, iteration.snapshot, own.participant_id)
     return IterationView(role=IterationRole.PARTICIPANT, body=body)
+
+
+def _agreement(task: Task, snapshot: dict[str, Any], participant_id: int) -> dict[str, float]:
+    """One ЛВР's selected coefficient and distance from a closed iteration's snapshot."""
+    measures = snapshot["agreement"][str(participant_id)]
+    return {"coefficient": measures[coefficient_key(task)], "distance": measures["distance"]}
 
 
 def _submitted_by(iteration: Iteration) -> list[dict[str, Any]]:
@@ -670,8 +672,16 @@ def _leader_view(task: Task, user: AbstractBaseUser, iteration: Iteration) -> It
     """The participant view plus who has submitted and, once closed, every ЛВР's ranking and
     agreement with their submission ids, which the leader's choice needs; never weights."""
     body = _participant_view(task, user, iteration).body
-    body["submitted_by"] = _submitted_by(iteration)
-    body["submissions"] = None if iteration.snapshot is None else _submissions(task, iteration)
+    if iteration.snapshot is None:
+        body["submitted_by"] = _submitted_by(iteration)
+        body["submissions"] = None
+    else:
+        # Once closed, the submission rows already name who submitted, in the same order.
+        body["submissions"] = _submissions(task, iteration)
+        body["submitted_by"] = [
+            {"participant_id": row["participant_id"], "name": row["name"]}
+            for row in body["submissions"]
+        ]
     if body["chosen"] is not None:
         body["chosen"]["submission_id"] = iteration.chosen_submission_id
     return IterationView(role=IterationRole.LEADER, body=body)
@@ -679,9 +689,8 @@ def _leader_view(task: Task, user: AbstractBaseUser, iteration: Iteration) -> It
 
 def _submissions(task: Task, iteration: Iteration) -> list[dict[str, Any]]:
     """Every ЛВР's ranking with their agreement from the snapshot of a closed iteration."""
-    assert iteration.snapshot is not None
-    agreement = iteration.snapshot["agreement"]
-    key = coefficient_key(task)
+    snapshot = iteration.snapshot
+    assert snapshot is not None
     rows = (
         Submission.objects.filter(iteration=iteration)
         .order_by("participant_id")
@@ -693,8 +702,7 @@ def _submissions(task: Task, iteration: Iteration) -> list[dict[str, Any]]:
             "participant_id": row["participant_id"],
             "name": row["name"],
             "ranking": row["results"]["ranking"],
-            "coefficient": agreement[str(row["participant_id"])][key],
-            "distance": agreement[str(row["participant_id"])]["distance"],
+            **_agreement(task, snapshot, row["participant_id"]),
         }
         for row in rows
     ]

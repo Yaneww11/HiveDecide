@@ -763,24 +763,26 @@ def test_a_group_choice_has_no_submission_id_for_the_leader(coordinator, member)
 
 @pytest.mark.django_db
 @pytest.mark.parametrize("experts", [2, 5])
-@pytest.mark.parametrize("state", ["open", "resolved"])
+@pytest.mark.parametrize("state", ["open", "closed", "resolved"])
 def test_the_leader_view_runs_a_fixed_number_of_queries(
     coordinator, member, django_assert_num_queries, experts, state
 ) -> None:
     others = tuple(make_user(f"expert{index}@x.bg") for index in range(experts - 2))
     task = started_task(coordinator, member, others=others)
     submissions = close_by_submitting(task, coordinator, member, *others)
-    choice = {"source": "submission", "submission_id": submissions[-1], "decision": "continue"}
-    assert post_leader_choice(coordinator, task["id"], 1, choice).status_code == 200
+    if state != "closed":
+        choice = {"source": "submission", "submission_id": submissions[-1], "decision": "continue"}
+        assert post_leader_choice(coordinator, task["id"], 1, choice).status_code == 200
     number = 2 if state == "open" else 1
     submitted = (member, *others) if state == "open" else (coordinator, member, *others)
     if state == "open":
         submit_weights(task, *((user, (1.0, 1.0)) for user in submitted))
     client = client_for(coordinator)
 
-    # The participant view's queries (open: 5, resolved: 4), then who has submitted;
-    # resolved: every submission.
-    with django_assert_num_queries(6):
+    # The participant view's queries (open: 5, closed and resolved: 4), then one more.
+    # Open: who has submitted. Closed and resolved: every submission, whose rows also
+    # give who has submitted.
+    with django_assert_num_queries(6 if state == "open" else 5):
         response = client.get(f"{task_url(task['id'])}/iterations/{number}")
 
     assert response.status_code == 200

@@ -1,6 +1,8 @@
 """Closing an iteration on its last submission, through the HTTP client.
 
-`GET /tasks/{id}/iterations` is plan step 7, so the snapshot is read from the model.
+The snapshot is read from the model because it is what closing writes: it keeps both
+coefficients, which no iteration view shows together. The views are tested in
+`test_iteration_views_api.py`.
 """
 
 from typing import Any
