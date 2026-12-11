@@ -61,3 +61,6 @@ Thumbs.db
 
 # ---------- Agent scratch (local issue tracker) ----------
 .scratch/
+
+# ---------- Claude Code agent worktrees ----------
+.claude/worktrees/
