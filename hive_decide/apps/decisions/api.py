@@ -8,6 +8,7 @@ from hive_decide.apps.decisions.schemas import (
     JoinCodeOut,
     JoinIn,
     LeaderChoiceIn,
+    LeaderIterationOut,
     MatrixIn,
     MatrixOut,
     ParticipantIterationOut,
@@ -144,10 +145,16 @@ def list_iterations(request: HttpRequest, task_id: int):
 
 
 # The schema of each view; the service picks the view from the caller's role.
-ITERATION_SCHEMAS = {iterations.IterationRole.PARTICIPANT: ParticipantIterationOut}
+ITERATION_SCHEMAS = {
+    iterations.IterationRole.PARTICIPANT: ParticipantIterationOut,
+    iterations.IterationRole.LEADER: LeaderIterationOut,
+}
 
 
-@tasks_router.get("/{int:task_id}/iterations/{int:number}", response=ParticipantIterationOut)
+@tasks_router.get(
+    "/{int:task_id}/iterations/{int:number}",
+    response=LeaderIterationOut | ParticipantIterationOut,
+)
 def get_iteration(request: HttpRequest, task_id: int, number: int):
     view = iterations.iteration_view(request.auth, task_id, number)
     return ITERATION_SCHEMAS[view.role](**view.body)

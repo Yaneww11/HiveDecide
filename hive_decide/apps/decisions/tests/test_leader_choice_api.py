@@ -1,6 +1,7 @@
 """`POST /tasks/{id}/iterations/{n}/leader-choice`, through the HTTP client.
 
-The leader's view of the submissions is plan step 7, so submission ids come from the database.
+Submission ids come from the submit responses; `test_iteration_views_api` checks that the
+ids in the leader's view of the submissions are accepted here.
 """
 
 from typing import Any

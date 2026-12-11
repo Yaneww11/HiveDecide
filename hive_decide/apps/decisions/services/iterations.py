@@ -11,7 +11,7 @@ from typing import Any
 
 from django.contrib.auth.base_user import AbstractBaseUser
 from django.db import models, transaction
-from django.db.models import Exists, OuterRef, QuerySet
+from django.db.models import Exists, F, OuterRef, QuerySet
 from django.utils import timezone
 
 from hive_decide import errors
@@ -657,6 +657,49 @@ def _participant_view(task: Task, user: AbstractBaseUser, iteration: Iteration) 
     return IterationView(role=IterationRole.PARTICIPANT, body=body)
 
 
+def _submitted_by(iteration: Iteration) -> list[dict[str, Any]]:
+    """Who has submitted in the iteration, by participant id and display name; no data."""
+    return list(
+        Submission.objects.filter(iteration=iteration)
+        .order_by("participant_id")
+        .values("participant_id", name=F("participant__user__display_name"))
+    )
+
+
+def _leader_view(task: Task, user: AbstractBaseUser, iteration: Iteration) -> IterationView:
+    """The participant view plus who has submitted and, once closed, every ЛВР's ranking and
+    agreement with their submission ids, which the leader's choice needs; never weights."""
+    body = _participant_view(task, user, iteration).body
+    body["submitted_by"] = _submitted_by(iteration)
+    body["submissions"] = None if iteration.snapshot is None else _submissions(task, iteration)
+    if body["chosen"] is not None:
+        body["chosen"]["submission_id"] = iteration.chosen_submission_id
+    return IterationView(role=IterationRole.LEADER, body=body)
+
+
+def _submissions(task: Task, iteration: Iteration) -> list[dict[str, Any]]:
+    """Every ЛВР's ranking with their agreement from the snapshot of a closed iteration."""
+    assert iteration.snapshot is not None
+    agreement = iteration.snapshot["agreement"]
+    key = coefficient_key(task)
+    rows = (
+        Submission.objects.filter(iteration=iteration)
+        .order_by("participant_id")
+        .values("id", "participant_id", "results", name=F("participant__user__display_name"))
+    )
+    return [
+        {
+            "submission_id": row["id"],
+            "participant_id": row["participant_id"],
+            "name": row["name"],
+            "ranking": row["results"]["ranking"],
+            "coefficient": agreement[str(row["participant_id"])][key],
+            "distance": agreement[str(row["participant_id"])]["distance"],
+        }
+        for row in rows
+    ]
+
+
 def _own_submission(submission: Submission) -> dict[str, Any]:
     """The step-5 submission shape: the stored results next to the submission's own fields."""
     return {
@@ -667,10 +710,10 @@ def _own_submission(submission: Submission) -> dict[str, Any]:
     }
 
 
-# One builder per view. Until their views land, the leader and the observer get the
-# participant view: iteration-views/03 (leader) and iteration-views/04 (observer).
+# One builder per view. Until its view lands, the observer gets the participant view:
+# iteration-views/04 (observer).
 VIEW_BUILDERS: dict[IterationRole, Callable[[Task, AbstractBaseUser, Iteration], IterationView]] = {
     IterationRole.PARTICIPANT: _participant_view,
-    IterationRole.LEADER: _participant_view,
+    IterationRole.LEADER: _leader_view,
     IterationRole.OBSERVER: _participant_view,
 }

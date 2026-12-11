@@ -547,3 +547,184 @@ def test_one_iteration_runs_a_fixed_number_of_queries(
     assert response.status_code == 200
     assert response.json()["state"] == state
     assert response.json()["participant_count"] == experts
+
+
+# The GCBIM leader's view
+
+
+def participant_ids(task: dict[str, Any]) -> dict[str, int]:
+    """Each ЛВР's participant id by display name, as the participants route lists them."""
+    response = client_for(task["experts"][0]).get(f"{task_url(task['id'])}/participants")
+    assert response.status_code == 200
+    return {item["display_name"]: item["id"] for item in response.json()}
+
+
+@pytest.mark.django_db
+def test_the_leader_sees_only_who_has_submitted_while_open(coordinator, member) -> None:
+    task = gcbim_thesis_task(coordinator, member)
+    a1, a2, a3, a4 = task["alternatives"]
+    submit_as(task, 1)
+    ids = participant_ids(task)
+
+    response = get_iteration(coordinator, task["id"], 1)
+
+    assert response.status_code == 200
+    assert response.json() == {
+        "number": 1,
+        "state": "open",
+        "closed_at": None,
+        "active_alternatives": [a1, a2, a3, a4],
+        "submitted_count": 1,
+        "participant_count": 3,
+        "group": None,
+        "elimination": None,
+        "chosen": None,
+        "own_submission": None,
+        "own_agreement": None,
+        "submitted_by": [{"participant_id": ids["member"], "name": "member"}],
+        "submissions": None,
+    }
+
+
+def leader_submissions(
+    task: dict[str, Any], ids: list[int], coefficients: tuple[Any, ...]
+) -> list[dict[str, Any]]:
+    """The thesis submissions as the leader sees them: E1 = E3 = (a4, a3, a2, a1) at distance
+    1 and E2 = (a3, a2, a1, a4) at distance 2 from the group ranking (a3, a4, a2, a1)."""
+    a1, a2, a3, a4 = task["alternatives"]
+    by_name = participant_ids(task)
+    rankings = ([[a4], [a3], [a2], [a1]], [[a3], [a2], [a1], [a4]], [[a4], [a3], [a2], [a1]])
+    return [
+        {
+            "submission_id": submission_id,
+            "participant_id": by_name[name],
+            "name": name,
+            "ranking": ranking,
+            "coefficient": coefficient,
+            "distance": distance,
+        }
+        for submission_id, name, ranking, coefficient, distance in zip(
+            ids,
+            ("coordinator", "member", "third"),
+            rankings,
+            coefficients,
+            (1.0, 2.0, 1.0),
+            strict=True,
+        )
+    ]
+
+
+@pytest.mark.django_db
+def test_the_leader_sees_every_ranking_and_agreement_once_closed(coordinator, member) -> None:
+    task = gcbim_thesis_task(coordinator, member)
+    submissions = [submit_as(task, expert) for expert in range(3)]
+    ids = participant_ids(task)
+
+    body = closed_view(get_iteration(coordinator, task["id"], 1))
+
+    assert body == {
+        "number": 1,
+        "state": "closed",
+        "active_alternatives": task["alternatives"],
+        "submitted_count": 3,
+        "participant_count": 3,
+        "group": thesis_borda_group(task, pytest.approx(2 / 3)),
+        "elimination": None,
+        "chosen": None,
+        "own_submission": own(submissions[0]),
+        "own_agreement": {"coefficient": pytest.approx(0.8), "distance": 1.0},
+        "submitted_by": [
+            {"participant_id": ids[name], "name": name}
+            for name in ("coordinator", "member", "third")
+        ],
+        # rho: E1 = E3 = 0.8, E2 = 0.4; rankings and agreement only, no weights.
+        "submissions": leader_submissions(
+            task,
+            [submission["id"] for submission in submissions],
+            (pytest.approx(0.8), pytest.approx(0.4), pytest.approx(0.8)),
+        ),
+    }
+
+
+@pytest.mark.django_db
+def test_under_kendall_the_leader_sees_only_tau(coordinator, member) -> None:
+    task = gcbim_thesis_task(coordinator, member, agreement_coefficient="kendall")
+    submissions = [submit_as(task, expert) for expert in range(3)]
+
+    body = closed_view(get_iteration(coordinator, task["id"], 1))
+
+    # tau: E1 = E3 = 2/3 (one discordant pair of six), E2 = 1/3.
+    assert body["submissions"] == leader_submissions(
+        task,
+        [submission["id"] for submission in submissions],
+        (pytest.approx(2 / 3), pytest.approx(1 / 3), pytest.approx(2 / 3)),
+    )
+
+
+@pytest.mark.django_db
+def test_a_submission_id_from_the_leader_view_can_be_chosen(coordinator, member) -> None:
+    task = gcbim_thesis_task(coordinator, member)
+    a1, a2, a3, a4 = task["alternatives"]
+    for expert in range(3):
+        submit_as(task, expert)
+    view = get_iteration(coordinator, task["id"], 1).json()
+    e2 = next(item for item in view["submissions"] if item["name"] == "member")
+    choice = {"source": "submission", "submission_id": e2["submission_id"], "decision": "finish"}
+
+    assert post_leader_choice(coordinator, task["id"], 1, choice).status_code == 200
+
+    body = closed_view(get_iteration(coordinator, task["id"], 1))
+    assert body["state"] == "resolved"
+    assert body["chosen"] == {
+        "source": "submission",
+        "ranking": [[a3], [a2], [a1], [a4]],
+        "decision": "finish",
+        "submission_id": e2["submission_id"],
+    }
+
+
+@pytest.mark.django_db
+def test_a_group_choice_has_no_submission_id_for_the_leader(coordinator, member) -> None:
+    task = gcbim_thesis_task(coordinator, member)
+    a1, a2, a3, a4 = task["alternatives"]
+    for expert in range(3):
+        submit_as(task, expert)
+    assert post_leader_choice(coordinator, task["id"], 1, GROUP_FINISH).status_code == 200
+
+    body = closed_view(get_iteration(coordinator, task["id"], 1))
+
+    assert body["state"] == "resolved"
+    assert body["chosen"] == {
+        "source": "group",
+        "ranking": [[a3], [a4], [a2], [a1]],
+        "decision": "finish",
+        "submission_id": None,
+    }
+    assert len(body["submissions"]) == 3
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("experts", [2, 5])
+@pytest.mark.parametrize("state", ["open", "resolved"])
+def test_the_leader_view_runs_a_fixed_number_of_queries(
+    coordinator, member, django_assert_num_queries, experts, state
+) -> None:
+    others = tuple(make_user(f"expert{index}@x.bg") for index in range(experts - 2))
+    task = started_task(coordinator, member, others=others)
+    submissions = close_by_submitting(task, coordinator, member, *others)
+    choice = {"source": "submission", "submission_id": submissions[-1], "decision": "continue"}
+    assert post_leader_choice(coordinator, task["id"], 1, choice).status_code == 200
+    number = 2 if state == "open" else 1
+    submitted = (member, *others) if state == "open" else (coordinator, member, *others)
+    if state == "open":
+        submit_weights(task, *((user, (1.0, 1.0)) for user in submitted))
+    client = client_for(coordinator)
+
+    # The participant view's queries (open: 5, resolved: 4), then who has submitted;
+    # resolved: every submission.
+    with django_assert_num_queries(6):
+        response = client.get(f"{task_url(task['id'])}/iterations/{number}")
+
+    assert response.status_code == 200
+    assert response.json()["state"] == state
+    assert len(response.json()["submitted_by"]) == len(submitted)

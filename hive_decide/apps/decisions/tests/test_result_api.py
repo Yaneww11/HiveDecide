@@ -1,8 +1,4 @@
-"""`GET /tasks/{id}/result`, through the HTTP client.
-
-The leader's view of the submissions is plan step 7, so submission ids come from the submit
-responses.
-"""
+"""`GET /tasks/{id}/result`, through the HTTP client."""
 
 from typing import Any
 

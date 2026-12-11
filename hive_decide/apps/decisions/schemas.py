@@ -281,6 +281,40 @@ class ParticipantIterationOut(IterationOut):
     own_agreement: AgreementOut | None
 
 
+class SubmitterOut(Schema):
+    """An ЛВР who has submitted in the iteration: who, not what."""
+
+    participant_id: int
+    name: str
+
+
+class LeaderSubmissionOut(Schema):
+    """One ЛВР's submission as the GCBIM leader sees it: the ranking and the agreement with
+    the group ranking, never the weights. `submission_id` is what a leader choice names."""
+
+    submission_id: int
+    participant_id: int
+    name: str
+    ranking: list[list[int]]
+    coefficient: float
+    distance: float
+
+
+class LeaderChosenOut(ChosenOut):
+    """The leader's choice with the chosen submission's id, null when the source is `group`."""
+
+    submission_id: int | None
+
+
+class LeaderIterationOut(ParticipantIterationOut):
+    """The GCBIM leader's view: the participant view, who has submitted and, once closed,
+    every ЛВР's submission."""
+
+    chosen: LeaderChosenOut | None
+    submitted_by: list[SubmitterOut]
+    submissions: list[LeaderSubmissionOut] | None
+
+
 class LeaderChoiceIn(Schema):
     """The GCBIM leader's ranking of a closed iteration and what happens next.
 
