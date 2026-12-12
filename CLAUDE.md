@@ -48,3 +48,7 @@ The five default triage roles, each label equal to its name (`needs-triage`, `ne
 ### Domain docs
 
 Single-context: one `GLOSSARY.md` and `docs/adr/` at the repo root. See `docs/agents/domain.md`.
+
+### Parallel work
+
+Worktree subagents (`implement-spec`, fan-out): integration branch, commits, test databases and `.env`. See `docs/agents/parallel-work.md`.

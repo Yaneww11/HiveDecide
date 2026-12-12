@@ -4,10 +4,17 @@ This project is the practical part of a Bachelor's thesis. The notes in
 `docs/thesis/notes.md` are raw material for the thesis chapter on architecture
 and implementation. The user writes the final text.
 
+The thesis text is `docs/thesis/Дипломна работа – Система с методи за групово
+решаване на задачи на многокритериалния анализ.txt`. It is the source for every
+table value and section number ("Table 2.10", "т. 2.10.1") cited in specs,
+tests and notes: look them up there.
+
 ## When
 
 At the end of each ticket, after code review and before the final commit.
 Run in the main session; never inside a subagent, because the user must approve.
+The notes go into the ticket's commit; when one session closes several tickets,
+into the last one.
 
 ## Steps
 
