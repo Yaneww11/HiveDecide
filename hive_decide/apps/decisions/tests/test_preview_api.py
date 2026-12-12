@@ -17,8 +17,11 @@ from hive_decide.apps.decisions.tests.helpers import (
     NOT_PARTICIPANT,
     TASK_NOT_ACTIVE,
     TASK_NOT_FOUND,
+    THESIS_MATRIX,
+    THESIS_WEIGHTS,
     ahp,
     close_current_iteration,
+    direct,
     invalid_input,
     matrix_with_criteria,
     post_weights,
@@ -33,26 +36,30 @@ def preview(user: Any, task_id: int, body: Any):
 
 @pytest.mark.django_db
 def test_direct_weights_rank_the_alternatives(coordinator, member) -> None:
-    task = started_task(coordinator, member)
-    atlas, borea, cirrus = task["alternatives"]
-    price, battery = task["criteria"]
+    task = started_task(coordinator, member, THESIS_MATRIX)
+    a1, a2, a3, a4 = task["alternatives"]
+    price, quality, support = task["criteria"]
 
-    response = preview(
-        member, task["id"], {"method": "direct", "weights": {str(price): 3, str(battery): 1}}
-    )
+    # E1's weights of Table 2.3, (0.3; 0.2; 0.5), entered unnormalised as 3 : 2 : 5.
+    response = preview(member, task["id"], direct(task, (3, 2, 5)))
 
-    # Normalised rows (2.4): Atlas (2/3, 1), Borea (0.8, 0.8), Cirrus (1, 0.5).
+    # Thesis Table 2.3, E1: S1 … S4 rounded to two decimals, and P1.
     assert response.status_code == 200
     assert response.json() == {
-        "weights": {str(price): 0.75, str(battery): 0.25},
+        "weights": {
+            str(price): pytest.approx(0.3),
+            str(quality): pytest.approx(0.2),
+            str(support): pytest.approx(0.5),
+        },
         "cr": None,
         "consistent": True,
         "individual_results": {
-            str(atlas): pytest.approx(0.75),
-            str(borea): pytest.approx(0.8),
-            str(cirrus): pytest.approx(0.875),
+            str(a1): pytest.approx(0.61, abs=0.005),
+            str(a2): pytest.approx(0.71, abs=0.005),
+            str(a3): pytest.approx(0.75, abs=0.005),
+            str(a4): pytest.approx(0.83, abs=0.005),
         },
-        "ranking": [[cirrus], [borea], [atlas]],
+        "ranking": [[a4], [a3], [a2], [a1]],
     }
 
 
@@ -385,23 +392,25 @@ def test_preview_is_allowed_after_the_callers_own_submission(coordinator, member
 
 @pytest.mark.django_db
 def test_preview_ranks_only_the_alternatives_still_active(coordinator, member, stranger) -> None:
-    task = started_task(coordinator, member, others=(stranger,), group_method="bimbee1")
-    atlas, borea, cirrus = task["alternatives"]
-    price, battery = task["criteria"]
-    # Set up directly as if BIMBee1 dropped Cirrus in iteration 1; `test_bimbee1_flow` runs it.
-    Alternative.objects.filter(pk=cirrus).update(eliminated_in=1)
+    task = started_task(
+        coordinator, member, THESIS_MATRIX, others=(stranger,), group_method="bimbee1"
+    )
+    a1, a2, a3, a4 = task["alternatives"]
+    # Set up directly as if BIMBee1 dropped a1 in iteration 1 (Table 2.11);
+    # `test_bimbee1_flow` runs it.
+    Alternative.objects.filter(pk=a1).update(eliminated_in=1)
     Iteration.objects.filter(task_id=task["id"]).update(state=IterationState.RESOLVED)
     Iteration.objects.create(task_id=task["id"], number=2)
 
-    response = preview(
-        member, task["id"], {"method": "direct", "weights": {str(price): 3, str(battery): 1}}
-    )
+    response = preview(member, task["id"], direct(task, THESIS_WEIGHTS[0]))
 
+    # Normalisation is not recomputed (thesis §2.2), so E1's S2 … S4 stay as in Table 2.3.
     assert response.json()["individual_results"] == {
-        str(atlas): pytest.approx(0.75),
-        str(borea): pytest.approx(0.8),
+        str(a2): pytest.approx(0.71, abs=0.005),
+        str(a3): pytest.approx(0.75, abs=0.005),
+        str(a4): pytest.approx(0.83, abs=0.005),
     }
-    assert response.json()["ranking"] == [[borea], [atlas]]
+    assert response.json()["ranking"] == [[a4], [a3], [a2]]
 
 
 @pytest.mark.django_db
