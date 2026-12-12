@@ -72,6 +72,10 @@ _Avoid_: резултат on its own, outcome
 The first place of the final result; several alternatives can share it when they are tied.
 _Avoid_: избор, избрана алтернатива
 
+**Победител на Кондорсе** (`condorcet_winner`):
+An alternative that wins every pairwise duel: against each other alternative, more ЛВР strictly prefer it than strictly prefer the other. There may be none; Copeland always ranks it first alone, Borda may not.
+_Avoid_: Победител (that is the first place of the final result)
+
 ## Agreement
 
 **Разстояние** (`distance`, d):
