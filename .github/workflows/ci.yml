@@ -1,0 +1,61 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_DB: hive_decide
+          POSTGRES_USER: hive_decide
+          POSTGRES_PASSWORD: hive_decide
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U hive_decide -d hive_decide"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
+
+    # Mirrors .env.example. The secret key is CI-only and at least 32 bytes.
+    env:
+      DJANGO_SECRET_KEY: ci-only-secret-key-not-used-anywhere-else-0123456789
+      DJANGO_DEBUG: "true"
+      DJANGO_ALLOWED_HOSTS: localhost,127.0.0.1
+      POSTGRES_DB: hive_decide
+      POSTGRES_USER: hive_decide
+      POSTGRES_PASSWORD: hive_decide
+      POSTGRES_HOST: localhost
+      POSTGRES_PORT: "5432"
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: astral-sh/setup-uv@v6
+        with:
+          python-version: "3.13"
+
+      - name: Install dependencies
+        run: uv sync --locked
+
+      - name: Ruff check
+        run: uv run ruff check
+
+      - name: Ruff format
+        run: uv run ruff format --check
+
+      - name: Mypy
+        run: uv run mypy
+
+      - name: Pytest
+        run: uv run pytest
+
+      - name: OpenAPI contract is up to date
+        run: uv run python manage.py export_openapi --check
