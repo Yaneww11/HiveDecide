@@ -46,3 +46,6 @@ ignore_missing_imports = true
 DJANGO_SETTINGS_MODULE = "hive_decide.settings"
 python_files = ["test_*.py"]
 addopts = "--strict-markers"
+# Any warning fails the suite. A third-party warning that cannot be fixed gets an
+# exact "ignore" filter here, with a comment naming its cause.
+filterwarnings = ["error"]

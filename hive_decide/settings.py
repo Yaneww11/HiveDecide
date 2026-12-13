@@ -8,6 +8,7 @@ from datetime import timedelta
 from pathlib import Path
 
 import environ
+from django.core.exceptions import ImproperlyConfigured
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 
@@ -15,6 +16,12 @@ env = environ.Env()
 environ.Env.read_env(BASE_DIR / ".env")
 
 SECRET_KEY = env.str("DJANGO_SECRET_KEY")
+# JWTs are signed with SECRET_KEY using HS256, which needs a key of at least 32 bytes.
+MINIMUM_SECRET_KEY_BYTES = 32
+if len(SECRET_KEY.encode()) < MINIMUM_SECRET_KEY_BYTES:
+    raise ImproperlyConfigured(
+        f"DJANGO_SECRET_KEY must be at least {MINIMUM_SECRET_KEY_BYTES} bytes; see .env.example."
+    )
 DEBUG = env.bool("DJANGO_DEBUG", default=False)
 ALLOWED_HOSTS = env.list("DJANGO_ALLOWED_HOSTS", default=["localhost", "127.0.0.1"])
 
