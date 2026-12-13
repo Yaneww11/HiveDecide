@@ -1,0 +1,2630 @@
+{
+  "components": {
+    "schemas": {
+      "Aggregation": {
+        "enum": [
+          "borda",
+          "copeland"
+        ],
+        "title": "Aggregation",
+        "type": "string"
+      },
+      "AgreementCoefficient": {
+        "enum": [
+          "spearman",
+          "kendall"
+        ],
+        "title": "AgreementCoefficient",
+        "type": "string"
+      },
+      "AgreementOut": {
+        "description": "One \u041b\u0412\u0420's agreement with the group ranking: the selected coefficient and the distance.",
+        "properties": {
+          "coefficient": {
+            "title": "Coefficient",
+            "type": "number"
+          },
+          "distance": {
+            "title": "Distance",
+            "type": "number"
+          }
+        },
+        "required": [
+          "coefficient",
+          "distance"
+        ],
+        "title": "AgreementOut",
+        "type": "object"
+      },
+      "AlternativeIn": {
+        "properties": {
+          "name": {
+            "maxLength": 100,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "title": "AlternativeIn",
+        "type": "object"
+      },
+      "AlternativeOut": {
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name"
+        ],
+        "title": "AlternativeOut",
+        "type": "object"
+      },
+      "ChosenOut": {
+        "description": "The GCBIM leader's choice: the iteration's ranking and what happens next.\n\nNo submission id and no owner: an \u041b\u0412\u0420 does not learn whose ranking was chosen.",
+        "properties": {
+          "decision": {
+            "$ref": "#/components/schemas/LeaderDecision"
+          },
+          "ranking": {
+            "items": {
+              "items": {
+                "type": "integer"
+              },
+              "type": "array"
+            },
+            "title": "Ranking",
+            "type": "array"
+          },
+          "source": {
+            "$ref": "#/components/schemas/ChosenSource"
+          }
+        },
+        "required": [
+          "source",
+          "ranking",
+          "decision"
+        ],
+        "title": "ChosenOut",
+        "type": "object"
+      },
+      "ChosenSource": {
+        "enum": [
+          "group",
+          "submission"
+        ],
+        "title": "ChosenSource",
+        "type": "string"
+      },
+      "ComparisonIn": {
+        "description": "`value` says how much more important `first` is than `second`, on Saaty's scale.",
+        "properties": {
+          "first": {
+            "title": "First",
+            "type": "integer"
+          },
+          "second": {
+            "title": "Second",
+            "type": "integer"
+          },
+          "value": {
+            "exclusiveMinimum": 0,
+            "title": "Value",
+            "type": "number"
+          }
+        },
+        "required": [
+          "first",
+          "second",
+          "value"
+        ],
+        "title": "ComparisonIn",
+        "type": "object"
+      },
+      "CoordinatorTaskOut": {
+        "description": "The participant view plus what only the coordinator may see.",
+        "properties": {
+          "aggregation": {
+            "$ref": "#/components/schemas/Aggregation"
+          },
+          "agreement_coefficient": {
+            "$ref": "#/components/schemas/AgreementCoefficient"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "current_iteration": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CurrentIterationOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "group_method": {
+            "$ref": "#/components/schemas/GroupMethod"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "individual_method": {
+            "$ref": "#/components/schemas/IndividualMethod"
+          },
+          "is_participant": {
+            "title": "Is Participant",
+            "type": "boolean"
+          },
+          "join_code": {
+            "title": "Join Code",
+            "type": "string"
+          },
+          "matrix": {
+            "$ref": "#/components/schemas/MatrixOut"
+          },
+          "max_iterations": {
+            "title": "Max Iterations",
+            "type": "integer"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "q": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Q"
+          },
+          "state": {
+            "$ref": "#/components/schemas/TaskState"
+          },
+          "t": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "T"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "state",
+          "group_method",
+          "individual_method",
+          "aggregation",
+          "agreement_coefficient",
+          "max_iterations",
+          "t",
+          "q",
+          "created_at",
+          "matrix",
+          "current_iteration",
+          "join_code",
+          "is_participant"
+        ],
+        "title": "CoordinatorTaskOut",
+        "type": "object"
+      },
+      "CopelandBoundaryOut": {
+        "properties": {
+          "b": {
+            "title": "B",
+            "type": "number"
+          },
+          "c": {
+            "title": "C",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "c",
+          "b"
+        ],
+        "title": "CopelandBoundaryOut",
+        "type": "object"
+      },
+      "CriterionIn": {
+        "properties": {
+          "direction": {
+            "$ref": "#/components/schemas/Direction"
+          },
+          "name": {
+            "maxLength": 100,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "direction"
+        ],
+        "title": "CriterionIn",
+        "type": "object"
+      },
+      "CriterionOut": {
+        "properties": {
+          "direction": {
+            "$ref": "#/components/schemas/Direction"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "direction"
+        ],
+        "title": "CriterionOut",
+        "type": "object"
+      },
+      "CurrentIterationOut": {
+        "description": "The highest-numbered iteration; `has_submitted` is about the caller.",
+        "properties": {
+          "has_submitted": {
+            "title": "Has Submitted",
+            "type": "boolean"
+          },
+          "number": {
+            "title": "Number",
+            "type": "integer"
+          },
+          "participant_count": {
+            "title": "Participant Count",
+            "type": "integer"
+          },
+          "state": {
+            "$ref": "#/components/schemas/IterationState"
+          },
+          "submitted_count": {
+            "title": "Submitted Count",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "number",
+          "state",
+          "submitted_count",
+          "participant_count",
+          "has_submitted"
+        ],
+        "title": "CurrentIterationOut",
+        "type": "object"
+      },
+      "Direction": {
+        "enum": [
+          "max",
+          "min"
+        ],
+        "title": "Direction",
+        "type": "string"
+      },
+      "EliminationOut": {
+        "description": "BIMBee1: the boundary b_q (a Borda total, or `{c, b}` under Copeland) and what went.",
+        "properties": {
+          "boundary": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "$ref": "#/components/schemas/CopelandBoundaryOut"
+              }
+            ],
+            "title": "Boundary"
+          },
+          "eliminated": {
+            "items": {
+              "type": "integer"
+            },
+            "title": "Eliminated",
+            "type": "array"
+          }
+        },
+        "required": [
+          "boundary",
+          "eliminated"
+        ],
+        "title": "EliminationOut",
+        "type": "object"
+      },
+      "GroupMethod": {
+        "enum": [
+          "gcbim",
+          "bimbee1"
+        ],
+        "title": "GroupMethod",
+        "type": "string"
+      },
+      "GroupOut": {
+        "description": "The group outcome of a closed iteration; `average_coefficient` is the task's selected\nagreement coefficient averaged over the \u041b\u0412\u0420.",
+        "properties": {
+          "average_coefficient": {
+            "title": "Average Coefficient",
+            "type": "number"
+          },
+          "ranking": {
+            "items": {
+              "items": {
+                "type": "integer"
+              },
+              "type": "array"
+            },
+            "title": "Ranking",
+            "type": "array"
+          },
+          "results": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/GroupResultOut"
+            },
+            "title": "Results",
+            "type": "object"
+          }
+        },
+        "required": [
+          "results",
+          "ranking",
+          "average_coefficient"
+        ],
+        "title": "GroupOut",
+        "type": "object"
+      },
+      "GroupResultOut": {
+        "description": "One alternative's group result: the Borda total, and the Copeland score or null.",
+        "properties": {
+          "borda": {
+            "title": "Borda",
+            "type": "number"
+          },
+          "copeland": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Copeland"
+          }
+        },
+        "required": [
+          "borda",
+          "copeland"
+        ],
+        "title": "GroupResultOut",
+        "type": "object"
+      },
+      "HealthOut": {
+        "properties": {
+          "database": {
+            "title": "Database",
+            "type": "boolean"
+          },
+          "status": {
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "status",
+          "database"
+        ],
+        "title": "HealthOut",
+        "type": "object"
+      },
+      "IndividualMethod": {
+        "enum": [
+          "wsm"
+        ],
+        "title": "IndividualMethod",
+        "type": "string"
+      },
+      "IterationState": {
+        "enum": [
+          "open",
+          "closed",
+          "resolved"
+        ],
+        "title": "IterationState",
+        "type": "string"
+      },
+      "IterationSummaryOut": {
+        "description": "One iteration in the history, the same for every role; `has_submitted` is about the\ncaller and `closed_at` is null while the iteration is open.",
+        "properties": {
+          "closed_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Closed At"
+          },
+          "has_submitted": {
+            "title": "Has Submitted",
+            "type": "boolean"
+          },
+          "number": {
+            "title": "Number",
+            "type": "integer"
+          },
+          "participant_count": {
+            "title": "Participant Count",
+            "type": "integer"
+          },
+          "state": {
+            "$ref": "#/components/schemas/IterationState"
+          },
+          "submitted_count": {
+            "title": "Submitted Count",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "number",
+          "state",
+          "submitted_count",
+          "participant_count",
+          "has_submitted",
+          "closed_at"
+        ],
+        "title": "IterationSummaryOut",
+        "type": "object"
+      },
+      "JoinCodeOut": {
+        "description": "The new code; only the coordinator ever sees one.",
+        "properties": {
+          "join_code": {
+            "title": "Join Code",
+            "type": "string"
+          }
+        },
+        "required": [
+          "join_code"
+        ],
+        "title": "JoinCodeOut",
+        "type": "object"
+      },
+      "JoinIn": {
+        "description": "Any spelling of a join code; the service normalises it before the lookup.",
+        "properties": {
+          "code": {
+            "title": "Code",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code"
+        ],
+        "title": "JoinIn",
+        "type": "object"
+      },
+      "LeaderChoiceIn": {
+        "description": "The GCBIM leader's ranking of a closed iteration and what happens next.\n\n`submission_id` names the chosen submission; whether it must be given follows from\n`source` and is checked by the service.",
+        "properties": {
+          "decision": {
+            "$ref": "#/components/schemas/LeaderDecision"
+          },
+          "source": {
+            "$ref": "#/components/schemas/ChosenSource"
+          },
+          "submission_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Submission Id"
+          }
+        },
+        "required": [
+          "source",
+          "decision"
+        ],
+        "title": "LeaderChoiceIn",
+        "type": "object"
+      },
+      "LeaderChosenOut": {
+        "description": "The leader's choice with the chosen submission's id, null when the source is `group`.",
+        "properties": {
+          "decision": {
+            "$ref": "#/components/schemas/LeaderDecision"
+          },
+          "ranking": {
+            "items": {
+              "items": {
+                "type": "integer"
+              },
+              "type": "array"
+            },
+            "title": "Ranking",
+            "type": "array"
+          },
+          "source": {
+            "$ref": "#/components/schemas/ChosenSource"
+          },
+          "submission_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Submission Id"
+          }
+        },
+        "required": [
+          "source",
+          "ranking",
+          "decision",
+          "submission_id"
+        ],
+        "title": "LeaderChosenOut",
+        "type": "object"
+      },
+      "LeaderDecision": {
+        "enum": [
+          "continue",
+          "finish"
+        ],
+        "title": "LeaderDecision",
+        "type": "string"
+      },
+      "LeaderIterationOut": {
+        "description": "The GCBIM leader's view: the participant view, who has submitted and, once closed,\nevery \u041b\u0412\u0420's submission.",
+        "properties": {
+          "active_alternatives": {
+            "items": {
+              "type": "integer"
+            },
+            "title": "Active Alternatives",
+            "type": "array"
+          },
+          "chosen": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/LeaderChosenOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "closed_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Closed At"
+          },
+          "elimination": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/EliminationOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "group": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/GroupOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "number": {
+            "title": "Number",
+            "type": "integer"
+          },
+          "own_agreement": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AgreementOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "own_submission": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/OwnSubmissionOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "participant_count": {
+            "title": "Participant Count",
+            "type": "integer"
+          },
+          "state": {
+            "$ref": "#/components/schemas/IterationState"
+          },
+          "submissions": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/LeaderSubmissionOut"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Submissions"
+          },
+          "submitted_by": {
+            "items": {
+              "$ref": "#/components/schemas/SubmitterOut"
+            },
+            "title": "Submitted By",
+            "type": "array"
+          },
+          "submitted_count": {
+            "title": "Submitted Count",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "number",
+          "state",
+          "closed_at",
+          "active_alternatives",
+          "submitted_count",
+          "participant_count",
+          "group",
+          "elimination",
+          "chosen",
+          "own_submission",
+          "own_agreement",
+          "submitted_by",
+          "submissions"
+        ],
+        "title": "LeaderIterationOut",
+        "type": "object"
+      },
+      "LeaderSubmissionOut": {
+        "description": "One \u041b\u0412\u0420's submission as the GCBIM leader sees it: the ranking and the agreement with\nthe group ranking, never the weights. `submission_id` is what a leader choice names.",
+        "properties": {
+          "coefficient": {
+            "title": "Coefficient",
+            "type": "number"
+          },
+          "distance": {
+            "title": "Distance",
+            "type": "number"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "participant_id": {
+            "title": "Participant Id",
+            "type": "integer"
+          },
+          "ranking": {
+            "items": {
+              "items": {
+                "type": "integer"
+              },
+              "type": "array"
+            },
+            "title": "Ranking",
+            "type": "array"
+          },
+          "submission_id": {
+            "title": "Submission Id",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "submission_id",
+          "participant_id",
+          "name",
+          "ranking",
+          "coefficient",
+          "distance"
+        ],
+        "title": "LeaderSubmissionOut",
+        "type": "object"
+      },
+      "LoginIn": {
+        "properties": {
+          "email": {
+            "title": "Email",
+            "type": "string"
+          },
+          "password": {
+            "title": "Password",
+            "type": "string"
+          }
+        },
+        "required": [
+          "email",
+          "password"
+        ],
+        "title": "LoginIn",
+        "type": "object"
+      },
+      "MatrixIn": {
+        "description": "The whole matrix; `scores[i][j]` is alternative i on criterion j, `null` when empty.\n\nSize, shape and duplicate names are service rules with their own codes.",
+        "properties": {
+          "alternatives": {
+            "items": {
+              "$ref": "#/components/schemas/AlternativeIn"
+            },
+            "title": "Alternatives",
+            "type": "array"
+          },
+          "criteria": {
+            "items": {
+              "$ref": "#/components/schemas/CriterionIn"
+            },
+            "title": "Criteria",
+            "type": "array"
+          },
+          "scores": {
+            "items": {
+              "items": {
+                "anyOf": [
+                  {
+                    "exclusiveMinimum": 0,
+                    "type": "number"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "type": "array"
+            },
+            "title": "Scores",
+            "type": "array"
+          }
+        },
+        "required": [
+          "alternatives",
+          "criteria",
+          "scores"
+        ],
+        "title": "MatrixIn",
+        "type": "object"
+      },
+      "MatrixOut": {
+        "properties": {
+          "alternatives": {
+            "items": {
+              "$ref": "#/components/schemas/AlternativeOut"
+            },
+            "title": "Alternatives",
+            "type": "array"
+          },
+          "criteria": {
+            "items": {
+              "$ref": "#/components/schemas/CriterionOut"
+            },
+            "title": "Criteria",
+            "type": "array"
+          },
+          "scores": {
+            "items": {
+              "items": {
+                "anyOf": [
+                  {
+                    "type": "number"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "type": "array"
+            },
+            "title": "Scores",
+            "type": "array"
+          }
+        },
+        "required": [
+          "alternatives",
+          "criteria",
+          "scores"
+        ],
+        "title": "MatrixOut",
+        "type": "object"
+      },
+      "ObserverIterationOut": {
+        "description": "A BIMBee1 coordinator's view who is not an \u041b\u0412\u0420: the common fields and who has\nsubmitted, never anyone's ranking, weights or agreement.",
+        "properties": {
+          "active_alternatives": {
+            "items": {
+              "type": "integer"
+            },
+            "title": "Active Alternatives",
+            "type": "array"
+          },
+          "chosen": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ChosenOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "closed_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Closed At"
+          },
+          "elimination": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/EliminationOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "group": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/GroupOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "number": {
+            "title": "Number",
+            "type": "integer"
+          },
+          "participant_count": {
+            "title": "Participant Count",
+            "type": "integer"
+          },
+          "state": {
+            "$ref": "#/components/schemas/IterationState"
+          },
+          "submitted_by": {
+            "items": {
+              "$ref": "#/components/schemas/SubmitterOut"
+            },
+            "title": "Submitted By",
+            "type": "array"
+          },
+          "submitted_count": {
+            "title": "Submitted Count",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "number",
+          "state",
+          "closed_at",
+          "active_alternatives",
+          "submitted_count",
+          "participant_count",
+          "group",
+          "elimination",
+          "chosen",
+          "submitted_by"
+        ],
+        "title": "ObserverIterationOut",
+        "type": "object"
+      },
+      "OwnSubmissionOut": {
+        "description": "An \u041b\u0412\u0420's own submission: the weights as entered and what was computed from them.",
+        "properties": {
+          "cr": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cr"
+          },
+          "entered_weights": {
+            "additionalProperties": true,
+            "title": "Entered Weights",
+            "type": "object"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "individual_results": {
+            "additionalProperties": {
+              "type": "number"
+            },
+            "title": "Individual Results",
+            "type": "object"
+          },
+          "ranking": {
+            "items": {
+              "items": {
+                "type": "integer"
+              },
+              "type": "array"
+            },
+            "title": "Ranking",
+            "type": "array"
+          },
+          "submitted_at": {
+            "format": "date-time",
+            "title": "Submitted At",
+            "type": "string"
+          },
+          "weights": {
+            "additionalProperties": {
+              "type": "number"
+            },
+            "title": "Weights",
+            "type": "object"
+          }
+        },
+        "required": [
+          "id",
+          "entered_weights",
+          "weights",
+          "cr",
+          "individual_results",
+          "ranking",
+          "submitted_at"
+        ],
+        "title": "OwnSubmissionOut",
+        "type": "object"
+      },
+      "ParticipantIterationOut": {
+        "description": "An \u041b\u0412\u0420's view: the common fields and their own submission and agreement only.",
+        "properties": {
+          "active_alternatives": {
+            "items": {
+              "type": "integer"
+            },
+            "title": "Active Alternatives",
+            "type": "array"
+          },
+          "chosen": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ChosenOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "closed_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Closed At"
+          },
+          "elimination": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/EliminationOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "group": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/GroupOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "number": {
+            "title": "Number",
+            "type": "integer"
+          },
+          "own_agreement": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AgreementOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "own_submission": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/OwnSubmissionOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "participant_count": {
+            "title": "Participant Count",
+            "type": "integer"
+          },
+          "state": {
+            "$ref": "#/components/schemas/IterationState"
+          },
+          "submitted_count": {
+            "title": "Submitted Count",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "number",
+          "state",
+          "closed_at",
+          "active_alternatives",
+          "submitted_count",
+          "participant_count",
+          "group",
+          "elimination",
+          "chosen",
+          "own_submission",
+          "own_agreement"
+        ],
+        "title": "ParticipantIterationOut",
+        "type": "object"
+      },
+      "ParticipantOut": {
+        "description": "A participant as other members see them: no email.",
+        "properties": {
+          "display_name": {
+            "title": "Display Name",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "joined_at": {
+            "format": "date-time",
+            "title": "Joined At",
+            "type": "string"
+          },
+          "user_id": {
+            "title": "User Id",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "user_id",
+          "display_name",
+          "joined_at"
+        ],
+        "title": "ParticipantOut",
+        "type": "object"
+      },
+      "ParticipantTaskOut": {
+        "properties": {
+          "aggregation": {
+            "$ref": "#/components/schemas/Aggregation"
+          },
+          "agreement_coefficient": {
+            "$ref": "#/components/schemas/AgreementCoefficient"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "current_iteration": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CurrentIterationOut"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "group_method": {
+            "$ref": "#/components/schemas/GroupMethod"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "individual_method": {
+            "$ref": "#/components/schemas/IndividualMethod"
+          },
+          "matrix": {
+            "$ref": "#/components/schemas/MatrixOut"
+          },
+          "max_iterations": {
+            "title": "Max Iterations",
+            "type": "integer"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "q": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Q"
+          },
+          "state": {
+            "$ref": "#/components/schemas/TaskState"
+          },
+          "t": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "T"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "state",
+          "group_method",
+          "individual_method",
+          "aggregation",
+          "agreement_coefficient",
+          "max_iterations",
+          "t",
+          "q",
+          "created_at",
+          "matrix",
+          "current_iteration"
+        ],
+        "title": "ParticipantTaskOut",
+        "type": "object"
+      },
+      "PreviewOut": {
+        "description": "One \u041b\u0412\u0420's computation; vectors keyed by criterion or alternative id.",
+        "properties": {
+          "consistent": {
+            "title": "Consistent",
+            "type": "boolean"
+          },
+          "cr": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cr"
+          },
+          "individual_results": {
+            "additionalProperties": {
+              "type": "number"
+            },
+            "title": "Individual Results",
+            "type": "object"
+          },
+          "ranking": {
+            "items": {
+              "items": {
+                "type": "integer"
+              },
+              "type": "array"
+            },
+            "title": "Ranking",
+            "type": "array"
+          },
+          "weights": {
+            "additionalProperties": {
+              "type": "number"
+            },
+            "title": "Weights",
+            "type": "object"
+          }
+        },
+        "required": [
+          "weights",
+          "cr",
+          "consistent",
+          "individual_results",
+          "ranking"
+        ],
+        "title": "PreviewOut",
+        "type": "object"
+      },
+      "RefreshIn": {
+        "properties": {
+          "refresh": {
+            "title": "Refresh",
+            "type": "string"
+          }
+        },
+        "required": [
+          "refresh"
+        ],
+        "title": "RefreshIn",
+        "type": "object"
+      },
+      "RegisterIn": {
+        "properties": {
+          "display_name": {
+            "maxLength": 100,
+            "minLength": 1,
+            "title": "Display Name",
+            "type": "string"
+          },
+          "email": {
+            "title": "Email",
+            "type": "string"
+          },
+          "password": {
+            "title": "Password",
+            "type": "string"
+          }
+        },
+        "required": [
+          "email",
+          "display_name",
+          "password"
+        ],
+        "title": "RegisterIn",
+        "type": "object"
+      },
+      "ResultOut": {
+        "description": "The final result by alternative ids; names come from the task's matrix.\n\n`source` is the GCBIM leader's choice of the last ranking, null under BIMBee1.",
+        "properties": {
+          "iteration": {
+            "title": "Iteration",
+            "type": "integer"
+          },
+          "ranking": {
+            "items": {
+              "items": {
+                "type": "integer"
+              },
+              "type": "array"
+            },
+            "title": "Ranking",
+            "type": "array"
+          },
+          "source": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ChosenSource"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "winners": {
+            "items": {
+              "type": "integer"
+            },
+            "title": "Winners",
+            "type": "array"
+          }
+        },
+        "required": [
+          "iteration",
+          "ranking",
+          "winners",
+          "source"
+        ],
+        "title": "ResultOut",
+        "type": "object"
+      },
+      "SubmissionOut": {
+        "description": "A new submission, with the number of the iteration it went to.",
+        "properties": {
+          "cr": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cr"
+          },
+          "entered_weights": {
+            "additionalProperties": true,
+            "title": "Entered Weights",
+            "type": "object"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "individual_results": {
+            "additionalProperties": {
+              "type": "number"
+            },
+            "title": "Individual Results",
+            "type": "object"
+          },
+          "iteration": {
+            "title": "Iteration",
+            "type": "integer"
+          },
+          "ranking": {
+            "items": {
+              "items": {
+                "type": "integer"
+              },
+              "type": "array"
+            },
+            "title": "Ranking",
+            "type": "array"
+          },
+          "submitted_at": {
+            "format": "date-time",
+            "title": "Submitted At",
+            "type": "string"
+          },
+          "weights": {
+            "additionalProperties": {
+              "type": "number"
+            },
+            "title": "Weights",
+            "type": "object"
+          }
+        },
+        "required": [
+          "id",
+          "entered_weights",
+          "weights",
+          "cr",
+          "individual_results",
+          "ranking",
+          "submitted_at",
+          "iteration"
+        ],
+        "title": "SubmissionOut",
+        "type": "object"
+      },
+      "SubmitterOut": {
+        "description": "An \u041b\u0412\u0420 who has submitted in the iteration: who, not what.",
+        "properties": {
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "participant_id": {
+            "title": "Participant Id",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "participant_id",
+          "name"
+        ],
+        "title": "SubmitterOut",
+        "type": "object"
+      },
+      "TaskCreateIn": {
+        "properties": {
+          "group_method": {
+            "$ref": "#/components/schemas/GroupMethod"
+          },
+          "name": {
+            "maxLength": 200,
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "group_method"
+        ],
+        "title": "TaskCreateIn",
+        "type": "object"
+      },
+      "TaskRole": {
+        "description": "The caller's role in a task; a coordinator who also joined is listed as coordinator.",
+        "enum": [
+          "coordinator",
+          "participant"
+        ],
+        "title": "TaskRole",
+        "type": "string"
+      },
+      "TaskState": {
+        "enum": [
+          "draft",
+          "active",
+          "finished",
+          "cancelled"
+        ],
+        "title": "TaskState",
+        "type": "string"
+      },
+      "TaskSummaryOut": {
+        "properties": {
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "group_method": {
+            "$ref": "#/components/schemas/GroupMethod"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "role": {
+            "$ref": "#/components/schemas/TaskRole"
+          },
+          "state": {
+            "$ref": "#/components/schemas/TaskState"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "state",
+          "group_method",
+          "role",
+          "created_at"
+        ],
+        "title": "TaskSummaryOut",
+        "type": "object"
+      },
+      "TaskUpdateIn": {
+        "description": "Every field is optional; the `None` defaults are never validated, so an explicit\nnull is rejected and an omitted field is left out by `exclude_unset`.",
+        "properties": {
+          "aggregation": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/Aggregation"
+              }
+            ]
+          },
+          "agreement_coefficient": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/AgreementCoefficient"
+              }
+            ]
+          },
+          "group_method": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/GroupMethod"
+              }
+            ]
+          },
+          "max_iterations": {
+            "minimum": 1,
+            "title": "Max Iterations",
+            "type": "integer"
+          },
+          "name": {
+            "maxLength": 200,
+            "title": "Name",
+            "type": "string"
+          },
+          "q": {
+            "minimum": 1,
+            "title": "Q",
+            "type": "integer"
+          },
+          "t": {
+            "minimum": 1,
+            "title": "T",
+            "type": "integer"
+          }
+        },
+        "title": "TaskUpdateIn",
+        "type": "object"
+      },
+      "TokenPairOut": {
+        "properties": {
+          "access": {
+            "title": "Access",
+            "type": "string"
+          },
+          "refresh": {
+            "title": "Refresh",
+            "type": "string"
+          }
+        },
+        "required": [
+          "access",
+          "refresh"
+        ],
+        "title": "TokenPairOut",
+        "type": "object"
+      },
+      "UserOut": {
+        "properties": {
+          "display_name": {
+            "title": "Display Name",
+            "type": "string"
+          },
+          "email": {
+            "title": "Email",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "email",
+          "display_name"
+        ],
+        "title": "UserOut",
+        "type": "object"
+      },
+      "WeightMethod": {
+        "description": "How an \u041b\u0412\u0420 gives criterion weights: directly or by AHP pairwise comparisons.",
+        "enum": [
+          "direct",
+          "ahp"
+        ],
+        "title": "WeightMethod",
+        "type": "string"
+      },
+      "WeightsIn": {
+        "description": "Trial or submitted weights: `weights` for `direct`, `comparisons` for `ahp`.\n\nOne flat schema rather than a union tagged by `method`: a tagged union puts the\ntag into error paths (`direct.weights.12`). Which field a method needs is checked\nby the service.",
+        "properties": {
+          "comparisons": {
+            "items": {
+              "$ref": "#/components/schemas/ComparisonIn"
+            },
+            "title": "Comparisons",
+            "type": "array"
+          },
+          "method": {
+            "$ref": "#/components/schemas/WeightMethod"
+          },
+          "weights": {
+            "additionalProperties": {
+              "minimum": 0,
+              "type": "number"
+            },
+            "title": "Weights",
+            "type": "object"
+          }
+        },
+        "required": [
+          "method"
+        ],
+        "title": "WeightsIn",
+        "type": "object"
+      }
+    },
+    "securitySchemes": {
+      "JWTAuth": {
+        "scheme": "bearer",
+        "type": "http"
+      }
+    }
+  },
+  "info": {
+    "description": "",
+    "title": "HiveDecide API",
+    "version": "1"
+  },
+  "openapi": "3.1.0",
+  "paths": {
+    "/api/v1/auth/logout": {
+      "post": {
+        "operationId": "hive_decide_apps_accounts_api_logout",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RefreshIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "No Content"
+          }
+        },
+        "security": [
+          {
+            "JWTAuth": []
+          }
+        ],
+        "summary": "Logout",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/api/v1/auth/register": {
+      "post": {
+        "operationId": "hive_decide_apps_accounts_api_register",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RegisterIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UserOut"
+                }
+              }
+            },
+            "description": "Created"
+          }
+        },
+        "summary": "Register",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/api/v1/auth/token": {
+      "post": {
+        "operationId": "hive_decide_apps_accounts_api_token",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LoginIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TokenPairOut"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Token",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/api/v1/auth/token/refresh": {
+      "post": {
+        "operationId": "hive_decide_apps_accounts_api_token_refresh",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RefreshIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TokenPairOut"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Token Refresh",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/api/v1/health": {
+      "get": {
+        "description": "Liveness check that also confirms the database answers.",
+        "operationId": "hive_decide_api_health",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HealthOut"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Health"
+      }
+    },
+    "/api/v1/me": {
+      "get": {
+        "operationId": "hive_decide_apps_accounts_api_me",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UserOut"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "security": [
+          {
+            "JWTAuth": []
+          }
+        ],
+        "summary": "Me",
+        "tags": [
+          "me"
+        ]
+      }
+    },
+    "/api/v1/tasks": {
+      "get": {
+        "operationId": "hive_decide_apps_decisions_api_list_tasks",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/TaskSummaryOut"
+                  },
+                  "title": "Response",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "security": [
+          {
+            "JWTAuth": []
+          }
+        ],
+        "summary": "List Tasks",
+        "tags": [
+          "tasks"
+        ]
+      },
+      "post": {
+        "operationId": "hive_decide_apps_decisions_api_create_task",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TaskCreateIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CoordinatorTaskOut"
+                }
+              }
+            },
+            "description": "Created"
+          }
+        },
+        "security": [
+          {
+            "JWTAuth": []
+          }
+        ],
+        "summary": "Create Task",
+        "tags": [
+          "tasks"
+        ]
+      }
+    },
+    "/api/v1/tasks/join": {
+      "post": {
+        "operationId": "hive_decide_apps_decisions_api_join_task",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/JoinIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/CoordinatorTaskOut"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ParticipantTaskOut"
+                    }
+                  ],
+                  "title": "Response"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "security": [
+          {
+            "JWTAuth": []
+          }
+        ],
+        "summary": "Join Task",
+        "tags": [
+          "tasks"
+        ]
+      }
+    },
+    "/api/v1/tasks/{task_id}": {
+      "delete": {
+        "operationId": "hive_decide_apps_decisions_api_delete_task",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "task_id",
+            "required": true,
+            "schema": {
+              "title": "Task Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          }
+        },
+        "security": [
+          {
+            "JWTAuth": []
+          }
+        ],
+        "summary": "Delete Task",
+        "tags": [
+          "tasks"
+        ]
+      },
+      "get": {
+        "operationId": "hive_decide_apps_decisions_api_get_task",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "task_id",
+            "required": true,
+            "schema": {
+              "title": "Task Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/CoordinatorTaskOut"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ParticipantTaskOut"
+                    }
+                  ],
+                  "title": "Response"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "security": [
+          {
+            "JWTAuth": []
+          }
+        ],
+        "summary": "Get Task",
+        "tags": [
+          "tasks"
+        ]
+      },
+      "patch": {
+        "operationId": "hive_decide_apps_decisions_api_update_task",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "task_id",
+            "required": true,
+            "schema": {
+              "title": "Task Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TaskUpdateIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CoordinatorTaskOut"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "security": [
+          {
+            "JWTAuth": []
+          }
+        ],
+        "summary": "Update Task",
+        "tags": [
+          "tasks"
+        ]
+      }
+    },
+    "/api/v1/tasks/{task_id}/cancel": {
+      "post": {
+        "operationId": "hive_decide_apps_decisions_api_cancel_task",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "task_id",
+            "required": true,
+            "schema": {
+              "title": "Task Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CoordinatorTaskOut"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "security": [
+          {
+            "JWTAuth": []
+          }
+        ],
+        "summary": "Cancel Task",
+        "tags": [
+          "tasks"
+        ]
+      }
+    },
+    "/api/v1/tasks/{task_id}/iterations": {
+      "get": {
+        "operationId": "hive_decide_apps_decisions_api_list_iterations",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "task_id",
+            "required": true,
+            "schema": {
+              "title": "Task Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/IterationSummaryOut"
+                  },
+                  "title": "Response",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "security": [
+          {
+            "JWTAuth": []
+          }
+        ],
+        "summary": "List Iterations",
+        "tags": [
+          "tasks"
+        ]
+      }
+    },
+    "/api/v1/tasks/{task_id}/iterations/{number}": {
+      "get": {
+        "operationId": "hive_decide_apps_decisions_api_get_iteration",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "task_id",
+            "required": true,
+            "schema": {
+              "title": "Task Id",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "path",
+            "name": "number",
+            "required": true,
+            "schema": {
+              "title": "Number",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/LeaderIterationOut"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ParticipantIterationOut"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ObserverIterationOut"
+                    }
+                  ],
+                  "title": "Response"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "security": [
+          {
+            "JWTAuth": []
+          }
+        ],
+        "summary": "Get Iteration",
+        "tags": [
+          "tasks"
+        ]
+      }
+    },
+    "/api/v1/tasks/{task_id}/iterations/{number}/leader-choice": {
+      "post": {
+        "operationId": "hive_decide_apps_decisions_api_leader_choice",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "task_id",
+            "required": true,
+            "schema": {
+              "title": "Task Id",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "path",
+            "name": "number",
+            "required": true,
+            "schema": {
+              "title": "Number",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LeaderChoiceIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CoordinatorTaskOut"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "security": [
+          {
+            "JWTAuth": []
+          }
+        ],
+        "summary": "Leader Choice",
+        "tags": [
+          "tasks"
+        ]
+      }
+    },
+    "/api/v1/tasks/{task_id}/join-code": {
+      "post": {
+        "operationId": "hive_decide_apps_decisions_api_replace_join_code",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "task_id",
+            "required": true,
+            "schema": {
+              "title": "Task Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JoinCodeOut"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "security": [
+          {
+            "JWTAuth": []
+          }
+        ],
+        "summary": "Replace Join Code",
+        "tags": [
+          "tasks"
+        ]
+      }
+    },
+    "/api/v1/tasks/{task_id}/matrix": {
+      "put": {
+        "operationId": "hive_decide_apps_decisions_api_replace_matrix",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "task_id",
+            "required": true,
+            "schema": {
+              "title": "Task Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MatrixIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MatrixOut"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "security": [
+          {
+            "JWTAuth": []
+          }
+        ],
+        "summary": "Replace Matrix",
+        "tags": [
+          "tasks"
+        ]
+      }
+    },
+    "/api/v1/tasks/{task_id}/participants": {
+      "get": {
+        "operationId": "hive_decide_apps_decisions_api_list_participants",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "task_id",
+            "required": true,
+            "schema": {
+              "title": "Task Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/ParticipantOut"
+                  },
+                  "title": "Response",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "security": [
+          {
+            "JWTAuth": []
+          }
+        ],
+        "summary": "List Participants",
+        "tags": [
+          "tasks"
+        ]
+      }
+    },
+    "/api/v1/tasks/{task_id}/participants/{participant_id}": {
+      "delete": {
+        "operationId": "hive_decide_apps_decisions_api_remove_participant",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "task_id",
+            "required": true,
+            "schema": {
+              "title": "Task Id",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "path",
+            "name": "participant_id",
+            "required": true,
+            "schema": {
+              "title": "Participant Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No Content"
+          }
+        },
+        "security": [
+          {
+            "JWTAuth": []
+          }
+        ],
+        "summary": "Remove Participant",
+        "tags": [
+          "tasks"
+        ]
+      }
+    },
+    "/api/v1/tasks/{task_id}/preview": {
+      "post": {
+        "operationId": "hive_decide_apps_decisions_api_preview",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "task_id",
+            "required": true,
+            "schema": {
+              "title": "Task Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WeightsIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PreviewOut"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "security": [
+          {
+            "JWTAuth": []
+          }
+        ],
+        "summary": "Preview",
+        "tags": [
+          "tasks"
+        ]
+      }
+    },
+    "/api/v1/tasks/{task_id}/result": {
+      "get": {
+        "operationId": "hive_decide_apps_decisions_api_final_result",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "task_id",
+            "required": true,
+            "schema": {
+              "title": "Task Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ResultOut"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "security": [
+          {
+            "JWTAuth": []
+          }
+        ],
+        "summary": "Final Result",
+        "tags": [
+          "tasks"
+        ]
+      }
+    },
+    "/api/v1/tasks/{task_id}/start": {
+      "post": {
+        "operationId": "hive_decide_apps_decisions_api_start_task",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "task_id",
+            "required": true,
+            "schema": {
+              "title": "Task Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CoordinatorTaskOut"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "security": [
+          {
+            "JWTAuth": []
+          }
+        ],
+        "summary": "Start Task",
+        "tags": [
+          "tasks"
+        ]
+      }
+    },
+    "/api/v1/tasks/{task_id}/submission": {
+      "post": {
+        "operationId": "hive_decide_apps_decisions_api_submit",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "task_id",
+            "required": true,
+            "schema": {
+              "title": "Task Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WeightsIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SubmissionOut"
+                }
+              }
+            },
+            "description": "Created"
+          }
+        },
+        "security": [
+          {
+            "JWTAuth": []
+          }
+        ],
+        "summary": "Submit",
+        "tags": [
+          "tasks"
+        ]
+      }
+    }
+  },
+  "servers": []
+}
